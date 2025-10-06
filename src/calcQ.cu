@@ -1,8 +1,8 @@
-#include <stdio.h>
-#include <stdlib.h>
-#include <cuda_runtime.h>
-#include <math.h>
-#include <time.h>
+#include <stdio.h>  // input and output
+#include <stdlib.h>  
+#include <cuda_runtime.h>  // CUDA
+#include <math.h>  // pow function
+#include <time.h>  // benchmarking
 
 
 double get_time() {
@@ -12,7 +12,6 @@ double get_time() {
 }
 
 void printMatrix(double* m, int dimi, int dimj){
-
     for (int i=0; i<dimi; i++){
         for (int j=0; j<dimj; j++){
             printf("% 8.6e ", m[i*dimj + j]);  // 8 positions 6 decimals
@@ -202,8 +201,5 @@ void bench(int length){
 
 
 int main() {
-    for(int length=10; length<=150; length++) {
-        bench(length);
-    }
     return EXIT_SUCCESS;
 }
