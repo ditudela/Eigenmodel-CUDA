@@ -112,7 +112,6 @@ class Model {
 private:
     double *QA, *A;
     int N;
-    size_t size_Q;
     size_t size_pop;
     cudaError_t cudaState;
 public:
@@ -125,7 +124,7 @@ public:
         double *A_h;
         this->N = length + 1;
         size_pop = N * sizeof(double);
-        size_Q = N * size_pop;
+        size_t size_Q = N * size_pop;
         // Initialize A within host
         A_h = (double*)malloc(size_pop);
         A_h[0] = A0;
@@ -165,20 +164,15 @@ public:
         cudaFree(A);
     }
     
-    void operator() (cublasHandle_t handle, double *pop, double /*t*/) {
+    void operator() (cublasHandle_t handle, const double *pop, double *dpop, double /*t*/) {
         // Assuming constant population
         double phi;
-        double *pop0;
-        cudaState = cudaMalloc((void**)&pop0, size_pop);
-        if (cudaState != cudaSuccess) {
-            std::cout << "Device memory alocation failed.\n";
-        }
-        cudaMemcpy(pop0, pop, size_pop, cudaMemcpyDeviceToDevice);
-        cublasDdot(handle, N, pop0, 1, A, 1, &phi);
-        phi = (-1)*phi
-        // TODO: check multiplication direction
-        // cublasDgemv(handle, 'N', );
-        
+        double one;
+        cudaMemcpy(dpop, pop, size_pop, cudaMemcpyDeviceToDevice);
+        cublasDdot(handle, N, pop, 1, A, 1, &phi);
+        phi *= -1;
+        // QA @ pop + (-phi)*pop
+        cublasDgemv(handle, CUBLAS_OP_N, N, N, &one, QA, N, pop, 1, &phi, dpop, 1);
     }
 };
 
@@ -187,13 +181,15 @@ int main () {
     const int length = 5;
     const int N = length+1;
     const double q = 0.99;
-    double *pop_h, *pop_d;
+    double *pop_h, *pop_d, *dpop_d;
     size_t size_pop = N * sizeof(double);
     
-    pop = (double*)malloc(size_Q);
-    pop[0] = 1;
-    for (int i=0; i<N; i++) {
-        pop[i] = 0;
+    pop_h = (double*)malloc(size_pop);
+    cudaMalloc((void**)&pop_d, size_pop);
+    cudaMalloc((void**)&dpop_d, size_pop);
+    pop_h[0] = 1;
+    for (int i=1; i<N; i++) {
+        pop_h[i] = 0;
     }
     
     cudaMemcpy(pop_d, pop_h, size_pop, cudaMemcpyHostToDevice);
@@ -205,9 +201,13 @@ int main () {
     
     // Instantiate system
     Model dp(handle, length, q);
-    dp(handle, pop_d, 0);
     
     // Do the thing
+    printMatrix(pop_h, 1, N);
+    dp(handle, pop_d, dpop_d, 0);
+    cudaMemcpy(pop_h, dpop_d, size_pop, cudaMemcpyDeviceToHost);
+    
+    printMatrix(pop_h, 1, N);
     
     
     // Done with cuBLAS

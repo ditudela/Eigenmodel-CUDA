@@ -154,11 +154,12 @@ public:
         this->n = n;
     }
 
-    void operator() (cublasHandle_t handle, double *x, double /*t*/) {
+    void operator() (cublasHandle_t handle, double *x, double *dx double /*t*/) {
         // printf("You called, honey?\n");
         // REMEMBER X MUST BE WITHIN DEVICE MEMORY
         // for the (0,0, ld) case, IDX2C(i,j,ld) = 0
-        cublasDscal(handle, n, &a, x, 1);
+        cudaMemcpy(dx, x, n*sizeof(double), cudaMemcpyDeviceToDevice);
+        cublasDscal(handle, n, &a, dx, 1);
     }
 };
 
@@ -207,12 +208,24 @@ Integrator::Integrator(cublasHandle_t &handle, Derfun *f, double *y_h, int n, do
         cudaFree(y0);
         exit(EXIT_FAILURE);
     }
+    // Allocate device memory for b
+    cudaState = cudaMalloc((void**)&b, size_y);
+    // Check success
+    if(cudaState != cudaSuccess) {
+        stc::cout << "Device memory allocation failed.";
+        cudaFree(y0);
+        cudaFree(k);
+        exit(EXIT_FAILURE);
+    }
      // Allocate device memory for trajectory
     cudaMalloc((void**)&sols_d, size_sols);
     // Syncronize and check for any errors
     cudaState = cudaDeviceSynchronize();
     if (cudaState != cudaSuccess) {
         stc::cout << "CUDA Error: " << cudaGetErrorString(cudaState);
+        cudaFree(y0);
+        cudaFree(k);
+        cudaFree(b);
         exit(EXIT_FAILURE);
     }
 }
@@ -228,37 +241,30 @@ Integrator::~Integrator() {
 
 
 void Integrator::rk4(double t) {
-    // TODO: switch to async?
-    // set y0 and k to initial state
+    // set y0 to initial state
     cudaMemcpy(y0, y, size_y, cudaMemcpyDeviceToDevice);
     // if(cudaState != cudaSuccess) {        
         // stc::cout << "Device local state copy failed.";
         // exit(EXIT_FAILURE);
     // }
-    cudaMemcpy(k, y, size_y, cudaMemcpyDeviceToDevice);
-    // if(cudaState != cudaSuccess) {        
-        // stc::cout << "Device local state copy failed.";
-        // exit(EXIT_FAILURE);
-    // }
-    // calculate k1
-    (*f)(handle, k, t);
+    // calculate k1 and store on k
+    (*f)(handle, y0, k, t);
     double coef[] = {1, 2, 2, 1};
     double alpha = dt/6;
-    double one = 1;
     // y <- dt/6  * k1 + y (where y=y0)
-    // cudaDeviceSynchronize();
     cublasDaxpy(handle, n, &alpha, k, 1, y, 1);  // afterwards, y != y0
     
     // calculate k1-k3 and add weighted to y
     for (int i=1; i<4; i++) {
+        // b <- y0
+        cudaMemcpy(b, y0, size_y, cudaMemcpyDeviceToDevice);
         alpha = dt/coef[i];
-        // k <- dt/coef[i] * k(i-1) + y0
-        cublasDscal(handle, n, &alpha, k, 1);
-        cublasDaxpy(handle, n, &one, y0, 1, k, 1);
-        // f(y0 + coef[i] * k(i-1)) = k(i)
-        (*f)(handle, k, t);
+        // b <- dt/coef[i]*k + y0
+        cublasDaxpy(handle, n, &alpha, k, 1, b, 1);
+        // f(dt/coef[i]*k + y0) = ki
+        (*f)(handle, p, k, t);  
         alpha = (dt/6)*coef[i];
-        // y <- (dt/6)*coef[i] * k(i) + y
+        // y <- (dt/6)*coef[i] * k + y
         cublasDaxpy(handle, n, &alpha, k, 1, y, 1);
     }
 }

@@ -41,7 +41,7 @@ class Integrator {
     // TODO: Rewrite as template mayhaps
 private:
     System *f;  // A class representing the system to be integrated
-    double *y, *y0, *k, *sols_d;  // host pointers pointing to device memory
+    double *y, *y0, *k, *b *sols_d;  // host pointers pointing to device memory
     double dt;  // step size
     int n;  // state vector length
     int steps; // Number of steps in stored solution.
