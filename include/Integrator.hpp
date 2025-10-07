@@ -1,7 +1,9 @@
-
 #include <string>
+#include <cuda_runtime.h>  // CUDA
+#include "cublas_v2.h"  // CUBLAS
+
 // Forward declarations
-class System;
+class Model;
 
 // Type definitions
 typedef struct {
@@ -17,14 +19,14 @@ const TrajectoryMode_t TrajectoryFromDevice = 1;
 // Classes
 class Trajectory {
 private:
-    size_t size_times, size_data;  // size of t vector
+    size_t size_time, size_data;  // size of t vector and data matrix
     // Return all characters after the last ".", or empty string if no ".".
     std::string getFilenameExtension(std::string filename);
 public:
     int n, len;  // number and length (in words) of individual trajectories
     double *t, *data;  // t as in time
     // Constructor from data stored in host or device memory
-    Trajectory(double *t_in, double *data_in, int rows, int cols, int ld, TrajectoryMode_t mode);
+    Trajectory(double *t_in, double *data_in, int rows, int cols, TrajectoryMode_t mode);
     // Constructor from data in file
     Trajectory(std::string filename);
     Trajectory(char filename[]);
@@ -34,14 +36,14 @@ public:
     void toFile(std::string filename);
     // Print contents to cout
     void print();
-}
+};
 
 
 class Integrator {
     // TODO: Rewrite as template mayhaps
 private:
-    System *f;  // A class representing the system to be integrated
-    double *y, *y0, *k, *b *sols_d;  // host pointers pointing to device memory
+    Model *f;  // A class representing the system to be integrated
+    double *y, *y0, *k, *b, *sols;  // host pointers pointing to device memory
     double dt;  // step size
     int n;  // state vector length
     int steps; // Number of steps in stored solution.
@@ -55,10 +57,10 @@ private:
 public:
     double t_start, t_end, dt_return;
     
-    Integrator(cublasHandle_t &handle, Derfun *f, double *y_h, int n, double dt, T_Span t_span);  // constructor
+    Integrator(cublasHandle_t &handle, Model *f, double *y_h, int n, double dt, T_Span t_span);  // constructor
 
     ~Integrator();  // destructor
     
     Trajectory integrateTrj();
-    void Integrator::update_system(double *y_h);
+    void update_system(double *y_h);
 };
