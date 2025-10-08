@@ -29,11 +29,12 @@ public:
     Trajectory(double *t_in, double *data_in, int rows, int cols, TrajectoryMode_t mode);
     // Constructor from data in file
     Trajectory(std::string filename);
-    Trajectory(char filename[]);
+    Trajectory(const char filename[]);
     // Destructor
     ~Trajectory();
     // Saves data to file in format especified by filename extension
     void toFile(std::string filename);
+    void toFile(const char filename[]);
     // Print contents to cout
     void print();
 };
@@ -46,7 +47,7 @@ private:
     double *y, *y0, *k, *b, *sols;  // host pointers pointing to device memory
     double dt;  // step size
     int n;  // state vector length
-    int steps; // Number of steps in stored solution.
+    int steps, steps_per_sol; // Number of steps in stored solution.
     size_t size_y, size_sols;
     cublasHandle_t handle;
     cudaError_t cudaState;
@@ -62,5 +63,6 @@ public:
     ~Integrator();  // destructor
     
     Trajectory integrateTrj();
+    Trajectory integrateToConvergence(int max_steps = -1, double threshold = 1e-6);
     void update_system(double *y_h);
 };

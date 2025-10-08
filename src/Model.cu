@@ -48,25 +48,6 @@ __global__ void calcQ_gpu(double* Q, int length, float q) {
 
 
 //////////////////// HOST FUNCTIONS ////////////////////////////////////////////
-__host__ void printMatrix(double* m, int rows, int cols){
-    for (int i=0; i<rows; i++){
-        for (int j=0; j<cols; j++){
-            printf("% 8.6e\t", m[i*cols + j]);  // 8 positions 6 decimals
-        }
-        printf("\n");
-    }
-}
-
-__host__ void printCBMatrix(double* m, int rows, int cols) {
-    for (int i=0; i<rows; i++) {
-        for (int j=0; j<cols; j++) {
-            printf("% 8.6e\t", m[IDX2C(i,j,rows)]);
-        }
-        printf("\n");
-    }
-}
-
-
 __host__ unsigned comb(unsigned n, unsigned k) {
     /*Choose k items from n items without repetition and without order*/
     if (k > n) return 0;
