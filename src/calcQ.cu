@@ -3,6 +3,7 @@
 #include <cuda_runtime.h>  // CUDA
 #include <math.h>  // pow function
 #include <time.h>  // benchmarking
+#include <iostream>
 #include <fstream>
 #include <string>
 
@@ -113,27 +114,36 @@ void QtoFile(int length, double q) {
     // Allocate device memory
     cudaState = cudaMalloc((double**)&Q_d, size_Q);
     if (cudaState != cudaSuccess) {
-        printf ("Could not alocate device memory.\n");
+        std::cout << "Could not alocate device memory.\n";
         free(Q_h);
         exit(EXIT_FAILURE);
     }
+    
+    std::cout << "Starting calculation."  << std::endl;
+    
     
     dim3 blockDim(BLOCK_SIZE, BLOCK_SIZE);
     dim3 gridDim(1+(N+1)/BLOCK_SIZE, 1+(N+1)/BLOCK_SIZE);
     calcQ_gpu<<<gridDim, blockDim>>>(Q_d, length, q);
     cudaDeviceSynchronize();
     
+    std::cout << "Finished calculation."  << std::endl;
+    
+    
     cudaState = cudaMemcpy(Q_h, Q_d, size_Q, cudaMemcpyDeviceToHost);
     if (cudaState != cudaSuccess) {
-        printf ("Could not copy results to host.\n");
+        std::cout << "Could not copy results to host.\n";
         free(Q_h);
         cudaFree(Q_d);
         exit(EXIT_FAILURE);
     }
     
+    
     std::string filename = "Q(l=";
     filename.append(std::to_string(length));
     filename.append(").txt");
+    
+    std::cout << "Storing " << filename << "."  << std::endl;
     
     std::ofstream file(filename);
     
@@ -152,8 +162,7 @@ void QtoFile(int length, double q) {
     
     free(Q_h);
     cudaFree(Q_d);
-    
-}
+}    
 
 
 void bench(int length){
@@ -170,7 +179,7 @@ void bench(int length){
     Q_cpu = (double*) malloc(size_Q);
     Q_h = (double*) malloc(size_Q);
     if (!Q_cpu || !Q_h) {
-        printf("Could not alocate host memory.\n");
+        std::cout << "Could not alocate host memory.\n";
         free(Q_cpu);
         free(Q_h);
         exit(EXIT_FAILURE);
@@ -179,7 +188,7 @@ void bench(int length){
     // Allocate device memory
     cudaState = cudaMalloc((void**)&Q_d, size_Q);
     if (cudaState != cudaSuccess) {
-        printf ("Could not alocate device memory.\n");
+        std::cout << "Could not alocate device memory.\n";
         free(Q_cpu);
         free(Q_h);
         exit(EXIT_FAILURE);
@@ -224,12 +233,12 @@ void bench(int length){
     // Print benchmark results
     // printf("CPU average time: %f microseconds\n", (cpu_avg_time * 1e6f));
     // printf("GPU average time: %f microseconds\n", (gpu_avg_time * 1e6f));
-    printf("%d\t%fx\n", length, cpu_avg_time / gpu_avg_time);
+    std::cout << length << "\t" << cpu_avg_time / gpu_avg_time << "\n";
     
     // copy computation results back to host
     cudaState = cudaMemcpy(Q_h, Q_d, size_Q, cudaMemcpyDeviceToHost);
     if (cudaState != cudaSuccess) {
-        printf ("Could not copy results to host.\n");
+        std::cout << "Could not copy results to host.\n";
         free(Q_cpu);
         free(Q_h);
         cudaFree(Q_d);
@@ -261,6 +270,7 @@ void bench(int length){
 
 
 int main() {
-    QtoFile(1000, 0.99);
+    std::cout << "HERE\n";
+    QtoFile(2000, 0.99);
     return EXIT_SUCCESS;
 }

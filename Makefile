@@ -19,7 +19,10 @@ ${BUILD}/%.o: ${SRC}/%.cu include/%.hpp
 	${CC} -c ${SRC}/$*.cu -o ${BUILD}/$*.o
 
 ${BUILD}/main.o: ${SRC}/main.cu
-	${CC} -c ${SRC}/main.cu  -o ${BUILD}/main.o
+	${CC} -c ${SRC}/main.cu -o ${BUILD}/main.o
+
+calcQ: ${SRC}/calcQ.cu
+	${CC} ${LIBS} ${SRC}/calcQ.cu -o ${BIN}/calcQ
 
 clean:
 	rm ${BUILD}/*.o

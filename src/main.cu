@@ -7,17 +7,20 @@
 
 int main() {
     const int length = 1000;
-    const double q = 0.99;
-    T_Span t_span = {0.0, 100.0, 1000};  // t_start, t_end, steps
-    
     const int N = length + 1;
+    const double q = 0.99;
+    double t_start = 0.0;
+    double t_end = 100.0;
+    double dt = 1e-3;
+    int steps = 1000;
+    
     double *pop_h;
     size_t size_pop = N*sizeof(double);
     cudaError_t cudaState;
     cublasStatus_t cublasState;  // used to check status after cublas library calls
     cublasHandle_t handle;  // cublas handle
     
-    cudaState = cudaMallocHost((void**)&pop_h, size_pop);
+    cudaState = cudaMallocHost((double**)&pop_h, size_pop);
     if (cudaState != cudaSuccess) {
         std::cout << "Host memory allocation failed miserably.\n";
         return EXIT_FAILURE;
@@ -33,13 +36,15 @@ int main() {
     }
     
     Model Eigen(handle, length, q);
-    Integrator integrator(handle, &Eigen, pop_h, N, 1e-3, t_span);
+    Integrator integrator(handle, &Eigen, pop_h, N);
     
-    Trajectory sol = integrator.integrateTrj();
+    Trajectory sol = integrator.integrateTrj(t_start, t_end, dt, steps);
     
     sol.toFile(std::string("datoscuda.txt"));
     
+    // Cleanup
     cublasDestroy(handle);
+    cudaFree(pop_h);
     
     return EXIT_SUCCESS;
 }

@@ -104,34 +104,6 @@ void Trajectory::toFile(std::string filename) {
 }
 
 
-/*void Trajectory::toFile(std::string filename) {
-    std::string extension = getFilenameExtension(filename);
-    if (extension == "csv" || extension == "txt") {
-        std::cout << "Storing " << filename << ".\n";
-        // Generate write stream object
-        std::ofstream file(filename);
-        // Column separator = "," for csv or "\t" for txt
-        std::string sep = (extension == "csv") ? "," : "\t";
-        for (int i=0; i<len; i++) {
-            // Write row i
-            file << t[i] << sep;
-            int j;
-            for (j=0; j<n-1; j++) {  // skip last to avoid hanguing separator
-                file << data[i*n + j] << sep;
-            }
-            file << data[i*n + j] << "\n";  // newline after last element
-        }
-    } else if (extension == "bin" || extension.empty()) {
-        std::cout << "TODO: implement support for binary files\n";
-        std::cout << "WARNING: "<< filename << " was not written.\n";
-    } else {
-        std::cout << "WARNING: invalid filename.\n";
-        std::cout << "WARNING: "<< filename << " was not written.\n";
-        
-    }
-}*/
-
-
 void Trajectory::toFile(const char filename[]) {
     toFile(std::string(filename));
 }
@@ -159,22 +131,17 @@ void Trajectory::print() {
 }
 
 
-Integrator::Integrator(cublasHandle_t &handle, Model *f, double *y_h, int n, double dt, T_Span t_span){    
+Integrator::Integrator(cublasHandle_t &handle, Model *f, double *y_h, int n){    
     // TODO: Rewrite as template mayhaps
     this->f = f;
     this->n = n;
-    this->dt = dt;
-    t_start = t_span.t_start;
-    t_end = t_span.t_end;
-    steps = t_span.steps;
-    steps_per_sol = (int)ceil((t_end-t_start)/(dt*steps));
     
     // CUBLAS handle
     this->handle = handle;
     size_y = n * sizeof(double);
-    size_sols =  (steps+1) * size_y;  // One extra for t=0
+    
     // Allocate device memory for y
-    cudaState = cudaMalloc((void**)&y, size_y);
+    cudaState = cudaMalloc((double**)&y, size_y);
     // Check success
     if(cudaState != cudaSuccess) {
         std::cout << "Device memory allocation failed.\n";
@@ -188,14 +155,14 @@ Integrator::Integrator(cublasHandle_t &handle, Model *f, double *y_h, int n, dou
             exit(EXIT_FAILURE);
         }
     // Allocate device memory for y0
-    cudaState = cudaMalloc((void**)&y0, size_y);
+    cudaState = cudaMalloc((double**)&y0, size_y);
     // Check success
     if(cudaState != cudaSuccess) {
         std::cout << "Device memory allocation failed.\n";
         exit(EXIT_FAILURE);
     }
     // Allocate device memory for k
-    cudaState = cudaMalloc((void**)&k, size_y);
+    cudaState = cudaMalloc((double**)&k, size_y);
     // Check success
     if(cudaState != cudaSuccess) {
         std::cout << "Device memory allocation failed.";
@@ -211,8 +178,6 @@ Integrator::Integrator(cublasHandle_t &handle, Model *f, double *y_h, int n, dou
         cudaFree(k);
         exit(EXIT_FAILURE);
     }
-     // Allocate device memory for trajectory
-    cudaMalloc((void**)&sols, size_sols);
     // Syncronize and check for any errors
     cudaState = cudaDeviceSynchronize();
     if (cudaState != cudaSuccess) {
@@ -231,11 +196,10 @@ Integrator::~Integrator() {
     cudaFree(y);
     cudaFree(y0);
     cudaFree(k);
-    cudaFree(sols);
 }
 
 
-void Integrator::rk4(double t) {
+void Integrator::rk4(double t, double dt) {
     // set y0 to initial state
     cudaMemcpy(y0, y, size_y, cudaMemcpyDeviceToDevice);
     // if(cudaState != cudaSuccess) {        
@@ -265,34 +229,42 @@ void Integrator::rk4(double t) {
 }
 
 
-Trajectory Integrator::integrateTrj() {
+Trajectory Integrator::integrateTrj(double t_start, double t_end, double dt, int steps) {
     double t = t_start;
     int sol_count = 0;
     int step_count = 0;
+    int steps_per_sol = (int)ceil((t_end-t_start)/(dt*steps));
+    size_t size_sols = (steps+1) * size_y;  // One extra for t=0
+    
+    
+    // Allocate device memory for trajectory
+    cudaMalloc((double**)&sols, size_sols);
+    // Allocate host memory for times
     double *times = (double*)malloc((steps+1) * sizeof(double));
     
     std::cout << "Starting integration." << std::endl;
     
     //store initial condition
-    cudaMemcpy(sols + (n*sol_count), y, size_y, cudaMemcpyDeviceToDevice);
+    cudaMemcpy(sols, y, size_y, cudaMemcpyDeviceToDevice);
     times[sol_count] = t;
     sol_count++;
     step_count++;
     
-    while (t < t_end) {
-        rk4(t);  // (t, f(t)) -> step -> (t + dt, f(t + dt))
+    // step while not at t_end
+    while (t < t_end) {  
+        rk4(t, dt);  // (t, f(t)) -> step -> (t + dt, f(t + dt))
         step_count++;
         t += dt;
         if (step_count % steps_per_sol == 0) {
             // Store solution
             cudaState = cudaMemcpy(sols+(n*sol_count), y, size_y, cudaMemcpyDeviceToDevice);
-            times[sol_count] = t;
-            sol_count++;
             if (cudaState != cudaSuccess) {
                 std::cout << "Integrator: Device -> Device memcpy failed.\n";
                 std::cout << "CUDA Error: " << cudaGetErrorString(cudaState) << "\n";
                 exit(-1);
             }
+            times[sol_count] = t;
+            sol_count++;
         }
     }
     if(sol_count > steps+1) {  // TODO: remove debug
@@ -307,13 +279,17 @@ Trajectory Integrator::integrateTrj() {
     
     std::cout << "Finished integration." << std::endl;
     
-    
     // Instantiate return object
-    return Trajectory(times, sols, sol_count, n, TrajectoryFromDevice);
+    Trajectory sol(times, sols, sol_count, n, TrajectoryFromDevice);
+    
+    // Cleanup and return
+    cudaFree(sols);
+    free(times);
+    return sol;
 }
 
 
-Trajectory Integrator::integrateToConvergence(int max_steps, double threshold) {
+Trajectory Integrator::integrateToConvergence(double dt, int max_steps, double threshold) {
     double t = t_start;
     double norm = 1;
     unsigned long step_count;  // necesario?
@@ -323,10 +299,11 @@ Trajectory Integrator::integrateToConvergence(int max_steps, double threshold) {
         if (max_steps >= 0 && step_count > max_steps) {
             break;
         }
-        rk4(t);
+        rk4(t, dt);
         t += dt;
-        if (step_count % 100) {
+        if (step_count % 100 == 0) {
             cublasDnrm2(handle, n, y, 1, &norm);
+            
         }
     }
     return Trajectory(&t, y, 1, n, TrajectoryFromDevice);

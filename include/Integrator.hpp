@@ -5,13 +5,6 @@
 // Forward declarations
 class Model;
 
-// Type definitions
-typedef struct {
-    double t_start;
-    double t_end;
-    int steps;
-}T_Span;
-
 typedef int TrajectoryMode_t;
 const TrajectoryMode_t TrajectoryFromHost = 0;
 const TrajectoryMode_t TrajectoryFromDevice = 1;
@@ -47,22 +40,21 @@ private:
     double *y, *y0, *k, *b, *sols;  // host pointers pointing to device memory
     double dt;  // step size
     int n;  // state vector length
-    int steps, steps_per_sol; // Number of steps in stored solution.
-    size_t size_y, size_sols;
+    size_t size_y;
     cublasHandle_t handle;
     cudaError_t cudaState;
     cublasStatus_t cublasState;
 
-    void rk4(double t);  // fixed-step stepper
+    void rk4(double t, double dt);  // fixed-step stepper
     
 public:
     double t_start, t_end, dt_return;
     
-    Integrator(cublasHandle_t &handle, Model *f, double *y_h, int n, double dt, T_Span t_span);  // constructor
+    Integrator(cublasHandle_t &handle, Model *f, double *y_h, int n);  // constructor
 
     ~Integrator();  // destructor
     
-    Trajectory integrateTrj();
-    Trajectory integrateToConvergence(int max_steps = -1, double threshold = 1e-6);
+    Trajectory integrateTrj(double t_start, double t_end, double dt, int steps);
+    Trajectory integrateToConvergence(double dt, int max_steps = -1, double threshold = 1e-6);
     void update_system(double *y_h);
 };
