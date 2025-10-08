@@ -72,29 +72,26 @@ std::string Trajectory::getFilenameExtension(std::string filename) {
 
 // Class method for storing trajectory to file
 void Trajectory::toFile(std::string filename) {
+    
     std::string extension = getFilenameExtension(filename);
     if (extension == "csv" || extension == "txt") {
         // Generate write stream object
         std::cout << "Storing " << filename << ".\n";
         std::ofstream file(filename);
         // String formatter
-        std::string number;
-        char element[15];
+        char number[15];
         // Column separator = "," for csv or "\t" for txt
         std::string sep = (extension == "csv") ? "," : "\t";
         for (int i=0; i<len; i++) {
             // Write row i
-            sprintf(element, "%8.6e", t[i]);
-            number.append(element);
+            sprintf(number, "%8.6e", t[i]);
             file << number << sep;
             int j;
             for (j=0; j<n-1; j++) {  // skip last to avoid hanguing separator
-                sprintf(element, "%8.6e", data[i*n + j]);
-                number.append(element);
+                sprintf(number, "%8.6e", data[i*n + j]);
                 file << number << sep;
             }
-            sprintf(element, "%8.6e", data[i*n + j]);
-            number.append(element);
+            sprintf(number, "%8.6e", data[i*n + j]);
             file << number << "\n";  // newline after last element
         }
     } else if (extension == "bin" || extension.empty()) {
@@ -105,6 +102,34 @@ void Trajectory::toFile(std::string filename) {
         std::cout << "WARNING: "<< filename << " was not written.\n";
     }
 }
+
+
+/*void Trajectory::toFile(std::string filename) {
+    std::string extension = getFilenameExtension(filename);
+    if (extension == "csv" || extension == "txt") {
+        std::cout << "Storing " << filename << ".\n";
+        // Generate write stream object
+        std::ofstream file(filename);
+        // Column separator = "," for csv or "\t" for txt
+        std::string sep = (extension == "csv") ? "," : "\t";
+        for (int i=0; i<len; i++) {
+            // Write row i
+            file << t[i] << sep;
+            int j;
+            for (j=0; j<n-1; j++) {  // skip last to avoid hanguing separator
+                file << data[i*n + j] << sep;
+            }
+            file << data[i*n + j] << "\n";  // newline after last element
+        }
+    } else if (extension == "bin" || extension.empty()) {
+        std::cout << "TODO: implement support for binary files\n";
+        std::cout << "WARNING: "<< filename << " was not written.\n";
+    } else {
+        std::cout << "WARNING: invalid filename.\n";
+        std::cout << "WARNING: "<< filename << " was not written.\n";
+        
+    }
+}*/
 
 
 void Trajectory::toFile(const char filename[]) {
@@ -258,12 +283,11 @@ Trajectory Integrator::integrateTrj() {
         rk4(t);  // (t, f(t)) -> step -> (t + dt, f(t + dt))
         step_count++;
         t += dt;
-        if (step_count = steps_per_sol) {
+        if (step_count % steps_per_sol == 0) {
             // Store solution
             cudaState = cudaMemcpy(sols+(n*sol_count), y, size_y, cudaMemcpyDeviceToDevice);
             times[sol_count] = t;
             sol_count++;
-            step_count = 0;  // reset counter after sol is stored
             if (cudaState != cudaSuccess) {
                 std::cout << "Integrator: Device -> Device memcpy failed.\n";
                 std::cout << "CUDA Error: " << cudaGetErrorString(cudaState) << "\n";

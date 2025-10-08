@@ -3,7 +3,8 @@
 #include <cuda_runtime.h>  // CUDA
 #include <math.h>  // pow function
 #include <time.h>  // benchmarking
-
+#include <fstream>
+#include <string>
 
 double get_time() {
     struct timespec ts;
@@ -93,6 +94,65 @@ __global__ void calcQ_gpu(double* Q, int length, float q) {
         }
         Q[l*(length+1) + k] = Qlk;
     }
+}
+
+void QtoFile(int length, double q) {
+    const int N = length + 1;
+    const int BLOCK_SIZE = 32;
+    cudaError_t cudaState;
+    double *Q_h, *Q_d;
+    size_t size_Q = N*N*sizeof(double);
+
+    // Allocate host memory
+    Q_h = (double*) malloc(size_Q);
+    if (!Q_h) {
+        printf("Could not alocate host memory.\n");
+        exit(EXIT_FAILURE);
+    }
+    
+    // Allocate device memory
+    cudaState = cudaMalloc((double**)&Q_d, size_Q);
+    if (cudaState != cudaSuccess) {
+        printf ("Could not alocate device memory.\n");
+        free(Q_h);
+        exit(EXIT_FAILURE);
+    }
+    
+    dim3 blockDim(BLOCK_SIZE, BLOCK_SIZE);
+    dim3 gridDim(1+(N+1)/BLOCK_SIZE, 1+(N+1)/BLOCK_SIZE);
+    calcQ_gpu<<<gridDim, blockDim>>>(Q_d, length, q);
+    cudaDeviceSynchronize();
+    
+    cudaState = cudaMemcpy(Q_h, Q_d, size_Q, cudaMemcpyDeviceToHost);
+    if (cudaState != cudaSuccess) {
+        printf ("Could not copy results to host.\n");
+        free(Q_h);
+        cudaFree(Q_d);
+        exit(EXIT_FAILURE);
+    }
+    
+    std::string filename = "Q(l=";
+    filename.append(std::to_string(length));
+    filename.append(").txt");
+    
+    std::ofstream file(filename);
+    
+    char number[15];
+    char format[] = "%8.6e";
+    
+    for (int i=0; i<N; i++) {
+        int j;
+        for (j=0; j<N-1; j++) {  // skip last to avoid hanguing separator
+            sprintf(number, format, Q_h[i*N + j]);
+            file << number << "\t";
+        }
+        sprintf(number, format, Q_h[i*N + j]);
+        file << number << "\n";  // newline after last element
+    }
+    
+    free(Q_h);
+    cudaFree(Q_d);
+    
 }
 
 
@@ -201,5 +261,6 @@ void bench(int length){
 
 
 int main() {
+    QtoFile(1000, 0.99);
     return EXIT_SUCCESS;
 }
