@@ -48,14 +48,27 @@ Trajectory::Trajectory(std::string filename) {
     }
 }
 
+
 // constructor for filename string literal calls
 Trajectory::Trajectory(const char filename[])
-    : Trajectory::Trajectory(std::string(filename)) {}
+    : Trajectory::Trajectory(std::to_string(filename)) {}
 
 
 Trajectory::~Trajectory() {
     delete t;
     delete data;
+}
+
+
+void Trajectory::append(double* t_app, double* data_app, int len_app, TrajectoryMode_t mode) {
+    double *new_buffer = realloc(data, n*(len+len_append)*sizeof(double));
+    if (new_buffer) {
+        data = new_buffer;
+    } else {
+        std::cout << "Trajectory memory reallocation failed.\n";
+        exit(-1);
+    }
+    
 }
 
 
@@ -72,7 +85,6 @@ std::string Trajectory::getFilenameExtension(std::string filename) {
 
 // Class method for storing trajectory to file
 void Trajectory::toFile(std::string filename) {
-    
     std::string extension = getFilenameExtension(filename);
     if (extension == "csv" || extension == "txt") {
         // Generate write stream object
@@ -105,7 +117,7 @@ void Trajectory::toFile(std::string filename) {
 
 
 void Trajectory::toFile(const char filename[]) {
-    toFile(std::string(filename));
+    toFile(std::to_string(filename));
 }
 
 
@@ -202,10 +214,6 @@ Integrator::~Integrator() {
 void Integrator::rk4(double t, double dt) {
     // set y0 to initial state
     cudaMemcpy(y0, y, size_y, cudaMemcpyDeviceToDevice);
-    // if(cudaState != cudaSuccess) {        
-        // std::cout << "Device local state copy failed.";
-        // exit(EXIT_FAILURE);
-    // }
     // calculate k1 and store on k
     (*f)(handle, y0, k, t);
     double coef[] = {1, 2, 2, 1};
@@ -230,9 +238,10 @@ void Integrator::rk4(double t, double dt) {
 
 
 Trajectory Integrator::integrateTrj(double t_start, double t_end, double dt, int steps) {
+    double *sols;
     double t = t_start;
     int sol_count = 0;
-    int step_count = 0;
+    unsigned long step_count = 0;
     int steps_per_sol = (int)ceil((t_end-t_start)/(dt*steps));
     size_t size_sols = (steps+1) * size_y;  // One extra for t=0
     
@@ -289,24 +298,66 @@ Trajectory Integrator::integrateTrj(double t_start, double t_end, double dt, int
 }
 
 
-Trajectory Integrator::integrateToConvergence(double dt, int max_steps, double threshold) {
+void Integrator::integrateToConvergence(double dt, Trajectory sol_h, double density, int max_steps, double threshold) {
+    double *sols;
+    double *times;
     double t = t_start;
-    double norm = 1;
     unsigned long step_count;  // necesario?
+    int steps_per_sol = (int)ceil(1/(density*dt));
+    int sol_count = 0;
+    int max_sols = ;
+    int steps_per_norm = 1000;
+    double *dy;
+    double norm;
+    cudaState = cudaMalloc((void**)&dy, size_y);
+    if (cudaState != cudaSuccess) {
+        std::cout << "Device memory allocation failed.\n";
+        exit(-1);
+    }
     
+    
+    
+    // calculate starting norm
+    (*f)(handle, y, dy, t);
+    cublasDnrm2(handle, n, dy, 1, &norm);
     // TODO: cada cuántos pasos comprobamos la norma?
     while (norm > threshold) {
-        if (max_steps >= 0 && step_count > max_steps) {
+        if (max_steps > 0 && step_count >= max_steps) {
             break;
+            std::cout << "Failed to converge after " << step_count <<
+            " steps.\n Norm: " << norm << ".\n";
         }
         rk4(t, dt);
         t += dt;
-        if (step_count % 100 == 0) {
-            cublasDnrm2(handle, n, y, 1, &norm);
+        
+        if (step_count % steps_per_norm == 0) {
+            cudaMemcpy(sols, y, size_y, cudaMemcpyDeviceToDevice);
+            times[sol_count] = t;
+            sol_count++;
+            // sol.append(t, sols, sol_count, TrajectoryFromDevice)
+        }
+        
+        // Calculate norm every steps_per_norm steps
+        if (step_count % steps_per_norm == 0) {
+            (*f)(handle, y, dy, t);
+            cublasDnrm2(handle, n, dy, 1, &norm);
             
+            // Adapt steps_per_norm to relative distance between norm and threshold
+            if (norm/threshold > 100) {
+                steps_per_norm = 1000;
+                std::cout << "Norm: " << norm << "\n";
+            } else if (norm/threshold > 10) {
+                steps_per_norm = 100;
+            } else {
+                steps_per_norm = 20;
+            }
         }
     }
-    return Trajectory(&t, y, 1, n, TrajectoryFromDevice);
+    // No-break condition
+    if (norm <= threshold) {
+        cout << "Converged after " << step_count << " steps.\n Norm: " << norm
+        << ".\n";
+    }
 }
 
 

@@ -30,6 +30,7 @@ public:
     void toFile(const char filename[]);
     // Print contents to cout
     void print();
+    void append(double* data_append, int len_append, TrajectoryMode_t mode);
 };
 
 
@@ -37,7 +38,7 @@ class Integrator {
     // TODO: Rewrite as template mayhaps
 private:
     Model *f;  // A class representing the system to be integrated
-    double *y, *y0, *k, *b, *sols;  // host pointers pointing to device memory
+    double *y, *y0, *k, *b;  // host pointers pointing to device memory
     double dt;  // step size
     int n;  // state vector length
     size_t size_y;

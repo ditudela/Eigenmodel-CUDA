@@ -7,29 +7,16 @@
 
 
 //////////////////// DEVICE FUNCTIONS //////////////////////////////////////////
-__device__ unsigned combU_gpu(unsigned n, unsigned k) {
-    if (k > n) return 0;
+__device__ double logcomb_gpu(unsigned n, unsigned k) {
+    /*Choose k items from n items without repetition and without order*/
+    if (k > n) return (-1)*INFINITY;
     if (k > n-k) k = n-k;
-    if (k == 0) return 1;  // n=k
+    if (k == 0) return 0;  // n==k
 
-    unsigned res = n;
+    double res = logf(n);
     for (int i = 2; i <= k; ++i) {  // from 2 to min(k, n-k)
-        res *= (n-i+1);  // from n-1 to n-k+1 (n!/(n-k)!)
-        res /= i;  // from 2 to k (n!/k!)
-    }
-    return res;
-}
-
-
-__device__ double combD_gpu(unsigned n, unsigned k) {
-    if (k > n) return 0;
-    if (k > n-k) k = n-k;
-    if (k == 0) return 1;  // n=k
-
-    double res = n;
-    for (int i = 2; i <= k; ++i) {  // from 2 to min(k, n-k)
-        res *= (n-i+1);  // from n-1 to n-k+1 (n!/(n-k)!)
-        res /= i;  // from 2 to k (n!/k!)
+        res += logf(n-i+1);  // from n-1 to n-k+1 (n!/(n-k)!)
+        res -= logf(i);  // from 2 to k (n!/k!)
     }
     return res;
 }
@@ -51,9 +38,9 @@ __global__ void calcQ_gpu(double* Q, int length, float q) {
         // end = min(k, l);
         end = k < l? k : l;
         for (int i=begin; i<=end; i++) {
-                Qlk += comb_gpu(k, i) * comb_gpu(length-k,l-i) *
-                       pow(q,length) *
-                       pow((1.0-q)/q, k+l-2*i);
+                Qlk += exp(logcomb_gpu(k, i) + logcomb_gpu(length-k,l-i) +
+                       length*log(q) +
+                       (k+l-2*i)*log((1.0-q)/q));
         }
         // Note column-major index
         Q[IDX2C(l,k,length+1)] = Qlk;
