@@ -7,12 +7,26 @@
 
 
 //////////////////// DEVICE FUNCTIONS //////////////////////////////////////////
-__device__ unsigned comb_gpu(unsigned n, unsigned k) {
+__device__ unsigned combU_gpu(unsigned n, unsigned k) {
     if (k > n) return 0;
     if (k > n-k) k = n-k;
     if (k == 0) return 1;  // n=k
 
-    int res = n;
+    unsigned res = n;
+    for (int i = 2; i <= k; ++i) {  // from 2 to min(k, n-k)
+        res *= (n-i+1);  // from n-1 to n-k+1 (n!/(n-k)!)
+        res /= i;  // from 2 to k (n!/k!)
+    }
+    return res;
+}
+
+
+__device__ double combD_gpu(unsigned n, unsigned k) {
+    if (k > n) return 0;
+    if (k > n-k) k = n-k;
+    if (k == 0) return 1;  // n=k
+
+    double res = n;
     for (int i = 2; i <= k; ++i) {  // from 2 to min(k, n-k)
         res *= (n-i+1);  // from n-1 to n-k+1 (n!/(n-k)!)
         res /= i;  // from 2 to k (n!/k!)

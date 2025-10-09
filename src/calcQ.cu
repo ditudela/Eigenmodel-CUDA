@@ -2,6 +2,7 @@
 #include <stdlib.h>  
 #include <cuda_runtime.h>  // CUDA
 #include <math.h>  // pow function
+#include <cmath>
 #include <time.h>  // benchmarking
 #include <iostream>
 #include <fstream>
@@ -20,6 +21,21 @@ void printMatrix(double* m, int dimi, int dimj){
         }
         printf("\n");
     }
+}
+
+
+__host__ double logcomb(unsigned n, unsigned k) {
+    /*Choose k items from n items without repetition and without order*/
+    if (k > n) return (-1)*INFINITY;
+    if (k > n-k) k = n-k;
+    if (k == 0) return 0;  // n==k
+
+    double res = std::log(n);
+    for (int i = 2; i <= k; ++i) {  // from 2 to min(k, n-k)
+        res += std::log(n-i+1);  // from n-1 to n-k+1 (n!/(n-k)!)
+        res -= std::log(i);  // from 2 to k (n!/k!)
+    }
+    return res;
 }
 
 
@@ -50,6 +66,45 @@ __device__ unsigned comb_gpu(unsigned n, unsigned k) {
         res /= i;  // from 2 to k (n!/k!)
     }
     return res;
+}
+
+__device__ double logcomb_gpu(unsigned n, unsigned k) {
+    /*Choose k items from n items without repetition and without order*/
+    if (k > n) return (-1)*INFINITY;
+    if (k > n-k) k = n-k;
+    if (k == 0) return 0;  // n==k
+
+    double res = logf(n);
+    for (int i = 2; i <= k; ++i) {  // from 2 to min(k, n-k)
+        res += logf(n-i+1);  // from n-1 to n-k+1 (n!/(n-k)!)
+        res -= logf(i);  // from 2 to k (n!/k!)
+    }
+    return res;
+}
+
+__host__ void calcQ_cpulog(double* Q, int length, float q) {
+    double Qlk;
+    int begin, end;
+    //  "i<N" == "i<length+1" == "i<=length"
+    for (int l=0; l<=length; l++) {  // iterate over rows
+        for (int k=0; k<=length; k++) {  // irerate over column
+            Qlk = 0;
+            // begin = max(l-length+k, 0);
+            begin = l-length+k;
+            if (begin < 0) begin = 0;
+            // end = min(k, l);
+            end = k < l? k : l;
+            for (int i=begin; i<=end; i++) {
+                double power = logcomb(k, i) + logcomb(length-k,l-i) +
+                       length*std::log(q) +
+                       (k+l-2*i)*std::log((1.0-q)/q);
+                // std::cout << power << "\n";
+                Qlk += std::exp(power);
+            }
+            // std::cout << "Qlk:" << Qlk << "\n";
+            Q[l*(length+1) + k] = Qlk;
+        }
+    }
 }
 
 
@@ -97,6 +152,27 @@ __global__ void calcQ_gpu(double* Q, int length, float q) {
     }
 }
 
+__global__ void calcQ_gpulog(double* Q, int length, float q) {
+    // 2D grid. Row major.
+    int l = blockIdx.y * blockDim.y + threadIdx.y;
+    int k = blockIdx.x * blockDim.x + threadIdx.x;
+    if (l <= length && k <= length) {  // "i<N" == "i<length+1" == "i<=length"
+        double Qlk = 0;
+        int begin, end;
+        // begin = max(l-length+k, 0);
+        begin = l-length+k;
+        if (begin < 0) begin = 0;
+        // end = min(k, l);
+        end = k < l? k : l;
+        for (int i=begin; i<=end; i++) {
+                Qlk += exp(logcomb_gpu(k, i) + logcomb_gpu(length-k,l-i) +
+                       length*log(q) +
+                       (k+l-2*i)*log((1.0-q)/q));
+        }
+        Q[l*(length+1) + k] = Qlk;
+    }
+}
+
 void QtoFile(int length, double q) {
     const int N = length + 1;
     const int BLOCK_SIZE = 32;
@@ -124,7 +200,7 @@ void QtoFile(int length, double q) {
     
     dim3 blockDim(BLOCK_SIZE, BLOCK_SIZE);
     dim3 gridDim(1+(N+1)/BLOCK_SIZE, 1+(N+1)/BLOCK_SIZE);
-    calcQ_gpu<<<gridDim, blockDim>>>(Q_d, length, q);
+    calcQ_gpulog<<<gridDim, blockDim>>>(Q_d, length, q);
     cudaDeviceSynchronize();
     
     std::cout << "Finished calculation."  << std::endl;
@@ -270,7 +346,8 @@ void bench(int length){
 
 
 int main() {
-    std::cout << "HERE\n";
-    QtoFile(2000, 0.99);
+    const int length = 600;
+    const double q = 0.99;
+    QtoFile(length,q);
     return EXIT_SUCCESS;
 }

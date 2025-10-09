@@ -1,8 +1,10 @@
+profiling
 LICENSE
-cuBLAS_example.c
 bin
 build
+cuBLAS_example.c
 delete.*
 *.o
 *.csv
 *.txt
+*Zone.Identifier

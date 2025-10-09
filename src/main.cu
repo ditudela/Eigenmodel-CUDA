@@ -10,9 +10,9 @@ int main() {
     const int N = length + 1;
     const double q = 0.99;
     double t_start = 0.0;
-    double t_end = 100.0;
+    double t_end = 100;
     double dt = 1e-3;
-    int steps = 1000;
+    int steps = 500;
     
     double *pop_h;
     size_t size_pop = N*sizeof(double);
@@ -40,7 +40,7 @@ int main() {
     
     Trajectory sol = integrator.integrateTrj(t_start, t_end, dt, steps);
     
-    sol.toFile(std::string("datoscuda.txt"));
+    // sol.toFile(std::string("datoscuda.txt"));
     
     // Cleanup
     cublasDestroy(handle);

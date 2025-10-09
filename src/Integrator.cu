@@ -12,8 +12,8 @@ Trajectory::Trajectory(double *t_in, double *data_in, int rows, int cols, Trajec
     this->len = rows;
     this->size_time = len * sizeof(double);
     this->size_data = n * size_time;
-    this->t = (double*)malloc(size_time);
-    this->data = (double*)malloc(size_data);
+    this->t = new double[len];
+    this->data = new double[len * n];
     if (!t || !data) {
         std::cout << "Host memory allocation failed.\n";
         exit(-1);
@@ -54,8 +54,8 @@ Trajectory::Trajectory(const char filename[])
 
 
 Trajectory::~Trajectory() {
-    free(t);
-    free(data);
+    delete t;
+    delete data;
 }
 
 
@@ -170,7 +170,7 @@ Integrator::Integrator(cublasHandle_t &handle, Model *f, double *y_h, int n){
         exit(EXIT_FAILURE);
     }
     // Allocate device memory for b
-    cudaState = cudaMalloc((void**)&b, size_y);
+    cudaState = cudaMalloc((double**)&b, size_y);
     // Check success
     if(cudaState != cudaSuccess) {
         std::cout << "Device memory allocation failed.";
@@ -240,7 +240,7 @@ Trajectory Integrator::integrateTrj(double t_start, double t_end, double dt, int
     // Allocate device memory for trajectory
     cudaMalloc((double**)&sols, size_sols);
     // Allocate host memory for times
-    double *times = (double*)malloc((steps+1) * sizeof(double));
+    double *times = new double[steps+1];
     
     std::cout << "Starting integration." << std::endl;
     
@@ -284,7 +284,7 @@ Trajectory Integrator::integrateTrj(double t_start, double t_end, double dt, int
     
     // Cleanup and return
     cudaFree(sols);
-    free(times);
+    delete times;
     return sol;
 }
 
