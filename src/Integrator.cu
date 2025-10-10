@@ -36,6 +36,12 @@ Trajectory::Trajectory(double *t_in, double *data_in, int rows, int cols, Trajec
     }
 }
 
+Trajectory::Trajectory(int cols) {
+    this->n = cols;
+    this->len = 0;
+    
+}
+
 
 // Constructor for filename calls
 // TODO: implement
@@ -61,12 +67,16 @@ Trajectory::~Trajectory() {
 
 
 void Trajectory::append(double* t_app, double* data_app, int len_app, TrajectoryMode_t mode) {
-    double *new_buffer = realloc(data, n*(len+len_append)*sizeof(double));
+    double *new_buffer = realloc(data, n*(len+len_app)*sizeof(double));
     if (new_buffer) {
         data = new_buffer;
+        len += len_app;
+        size_time += len_app*sizeof(double);
+        size_data += n*len_app*sizeof(double);
     } else {
         std::cout << "Trajectory memory reallocation failed.\n";
-        exit(-1);
+        toFile("last_trajectory.txt");
+        throw bad_alloc();
     }
     
 }
