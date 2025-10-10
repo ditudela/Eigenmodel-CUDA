@@ -10,14 +10,14 @@ int main() {
     // Model configuration
     const int length = 400;
     const double q = 0.99;
-    
+    const double q0 = 0.999999;  // used for catastrophe calculation
     
     double t_start = 0.0;
     double t_end = 10;
     double dt = 1e-3;
     int steps = 500;
     double density = 10.0;
-    double threshold = 1e-10;
+    double threshold = 1e-8;
     
     // Integrator configuration
     std::string mode = "master";
@@ -58,21 +58,59 @@ int main() {
     Trajectory *sol = nullptr;
     
     if (mode == "full") {
+        // Instantiate model and integrator
+        Model Eigen(handle, length, q);
+        Integrator integrator(handle, &Eigen, pop_h, N);
         sol = new Trajectory(integrator.integrateTrj(t_start, t_end, dt, steps));
+        
+        std::string filename = mode + "_trajectory_len_" + std::to_string(length) + 
+        "_q_" + std::to_string(q).substr(0,4) + ".txt";
+        
+        if (store) sol->toFile(filename);
+        delete sol;
+        
     } else if (mode == "master"){
-        sol = new Trajectory(1);  // Solop guarda la maestra
+        // Instantiate model and integrator
+        Model Eigen(handle, length, q);
+        Integrator integrator(handle, &Eigen, pop_h, N);
+        sol = new Trajectory(1);  // Solo guarda la maestra
         integrator.integrateToConvergence(dt, *sol, density, threshold);
         integrator.updateSystem(pop_h);
         double t[] = {0};
         Trajectory final_pop(t, pop_h, 1, N, TrajectoryFromHost);
         final_pop.toFile(std::string("Final_pop.txt"));
+        
+        std::string filename = mode + "_trajectory_len_" + std::to_string(length) + 
+        "_q_" + std::to_string(q).substr(0,4) + ".txt";
+        
+        if (store) sol->toFile(filename);
+        delete sol;
+        
+    } else if (mode == "catastrophe") {
+        
+        sol = new Trajectory(1);
+        Trajectory* catastrophe = new Trajectory(N);
+        std::vector<double> qrange;
+        int num = 100;
+        for (int i=0; i<=num; i++) {
+            qrange.push_back((q*i + q0*(num-i))/num);
+        }
+        for (double qi : qrange) {
+            memset(pop_h, 0, size_pop);
+            pop_h[0] = 1.0;
+            Model Eigen(handle, length, qi);
+            Integrator integrator(handle, &Eigen, pop_h, N);
+            integrator.integrateToConvergence(dt, *sol, density, threshold);
+            integrator.updateSystem(pop_h);
+            catastrophe->append(&qi, pop_h, 1, TrajectoryFromHost);
+        }
+        std::string filename = mode + "_len_" + std::to_string(length) + ".txt";
+        if (store) catastrophe->toFile(filename);
+        delete catastrophe;
     }
-    
-    if (store) sol->toFile(filename);
 
     // Cleanup
     cublasDestroy(handle);
     cudaFree(pop_h);
-    delete sol;
     return EXIT_SUCCESS;
 }

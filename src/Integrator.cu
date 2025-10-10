@@ -164,7 +164,7 @@ Trajectory Integrator::integrateTrj(double t_start, double t_end, double dt, int
 void Integrator::integrateToConvergence(double dt, Trajectory &sol_h, double density, double threshold, unsigned long max_steps) {
     double *sols;
     double t = t_start;
-    unsigned long step_count = 0;  // necesario?
+    unsigned long step_count = 0;
     int steps_per_sol = (int)ceil(1.0/(density*dt));
     int sol_count = 0;
     int steps_per_norm = 10000;
@@ -178,11 +178,6 @@ void Integrator::integrateToConvergence(double dt, Trajectory &sol_h, double den
         exit(-1);
     }
     unsigned max_sols = av_memory/(100*sizeof(double));
-    
-    // FIXME SPAGHETTI!!
-    double prev_norm;
-    bool can_converge = false;
-    int wait_steps = 0;
     
     double *times =  new double[max_sols];  // FIXME
     cudaState = cudaMalloc((void**)&sols, av_memory/10);
@@ -206,11 +201,10 @@ void Integrator::integrateToConvergence(double dt, Trajectory &sol_h, double den
     cublasDnrm2(handle, n, dy, 1, &norm);
     // Step until convergence criteria is met or max steps are reached
     std::cout << "Starting integration.\n";
-    while ((!can_converge || wait_steps > 0 || norm > threshold) && step_count < max_steps) {
+    while ( norm > threshold && step_count < max_steps) {
         rk4(t, dt);
         t += dt;
         step_count++;
-        if (wait_steps > 0) wait_steps--;
         
         // Store solution every steps_per_sol steps
         if (step_count % steps_per_sol == 0) {
@@ -227,19 +221,11 @@ void Integrator::integrateToConvergence(double dt, Trajectory &sol_h, double den
         // Calculate norm every steps_per_norm steps
         if (step_count % steps_per_norm == 0) {
             (*f)(handle, y, dy, t);
-            prev_norm = norm;
             cublasDnrm2(handle, n, dy, 1, &norm);
-            // FIXME SPAGHETTI!!
-            if (!can_converge) {
-                can_converge = prev_norm < norm - 0.01;
-                // Esperar 5 unidades de tiempo para volver a comprobar convergencia
-                if (can_converge) {
-                    wait_steps = (int)(20./dt);
-                }   
-            }
+            
             // Adapt steps_per_norm to relative distance between norm and threshold
             float ratio = norm/threshold;
-            if (ratio < 1000) {
+            if (ratio > 1000) {
                 steps_per_norm = 10000;
             } else if (ratio > 10) {
                 steps_per_norm = 1000;
@@ -251,8 +237,7 @@ void Integrator::integrateToConvergence(double dt, Trajectory &sol_h, double den
         }
         
         if(step_count % 5000 == 0) {
-            std::cout << "Norm: " << norm << " time: " << step_count*dt 
-            << " Convergence possible: " << can_converge << "\n";
+            std::cout << "Norm: " << norm << " time: " << step_count*dt << "\n";
         }
     }
     // Report criteria for ending integration
@@ -277,7 +262,17 @@ void Integrator::updateSystem(double *y_h) {
     cudaState = cudaMemcpy(y_h, y, size_y, cudaMemcpyDeviceToHost);
     // Check success
     if (cudaState != cudaSuccess) {
-        std::cout << "Data transfer (device->host) failed";
+        std::cout << "Data transfer (device->host) failed.";
+        exit(EXIT_FAILURE);
+    }
+}
+
+void Integrator::resetSystem(double *y_h) {
+    // Copy system state from host vector
+    cudaState = cudaMemcpy(y, y_h, size_y, cudaMemcpyHostToDevice);
+    // Check success
+    if (cudaState != cudaSuccess) {
+        std::cout << "Data transfer (host->device) failed.";
         exit(EXIT_FAILURE);
     }
 }

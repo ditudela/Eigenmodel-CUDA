@@ -35,6 +35,7 @@ public:
     Trajectory integrateTrj(double t_start, double t_end, double dt, int steps);
     void integrateToConvergence(double dt, Trajectory &sol_h, double density, double threshold = 1e-6, unsigned long max_steps = (ULONG_MAX-1));
     void updateSystem(double *y_h);
+    void resetSystem(double *y_h);
 };
 
 #endif
