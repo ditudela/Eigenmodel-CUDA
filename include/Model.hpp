@@ -1,3 +1,6 @@
+#ifndef _MODEL_
+#define _MODEL_
+
 #include <cuda_runtime.h>  // CUDA
 #include "cublas_v2.h"  // CUBLAS
 
@@ -28,3 +31,5 @@ public:
     
     void operator()(cublasHandle_t handle, const double *pop, double *dpop, double /*t*/);
 };
+
+#endif

@@ -5,7 +5,7 @@ LIBS := -lcublas
 
 CC := nvcc
 
-OBJ := ${BUILD}/Integrator.o ${BUILD}/Model.o ${BUILD}/main.o
+OBJ := ${BUILD}/Trajectory.o ${BUILD}/Integrator.o ${BUILD}/Model.o ${BUILD}/main.o
 #HEAD
 
 # Applications using the cuBLAS library need to link against the
