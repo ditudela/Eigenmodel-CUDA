@@ -2,6 +2,7 @@
 #define _INTEGRATOR_
 
 #include <climits>
+#include <functional>
 #include <cuda_runtime.h>  // CUDA
 #include "cublas_v2.h"  // CUBLAS
 #include "../include/Model.hpp"
@@ -33,7 +34,9 @@ public:
     ~Integrator();  // destructor
     
     Trajectory integrateTrj(double t_start, double t_end, double dt, int steps);
-    void integrateToConvergence(double dt, Trajectory &sol_h, double density, double threshold = 1e-6, unsigned long max_steps = (ULONG_MAX-1));
+    void integrateToConvergence(double dt, Trajectory &sol_h, double density,
+                                double threshold, std::function<double(cublasHandle_t, double*)> convergenceDistance,
+                                unsigned long max_steps = (ULONG_MAX-1));
     void updateSystem(double *y_h);
     void resetSystem(double *y_h);
 };

@@ -16,7 +16,7 @@ __host__ void calcQ_cpu(double* Q, int length, float q);
 
 class Model {
     private:
-    double *QA, *A;
+    double *QA, *A, *dpop;
     int N;
     size_t size_pop;
     cudaError_t cudaState;
@@ -30,6 +30,7 @@ public:
     ~Model();
     
     void operator()(cublasHandle_t handle, const double *pop, double *dpop, double /*t*/);
+    double getNorm(cublasHandle_t &handle, const double *pop);
 };
 
 #endif

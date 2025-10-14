@@ -2,6 +2,7 @@
 #include <iostream>
 #include <cstdio>
 #include <cmath>
+#include <functional>
 
 #define IDX2C(i,j,ld) (((j)*(ld))+(i))
 
@@ -161,31 +162,33 @@ Trajectory Integrator::integrateTrj(double t_start, double t_end, double dt, int
 }
 
 
-void Integrator::integrateToConvergence(double dt, Trajectory &sol_h, double density, double threshold, unsigned long max_steps) {
+void Integrator::integrateToConvergence(double dt, Trajectory &sol_h, double density,
+                                        double threshold, std::function<double(cublasHandle_t, const double*)> convergenceDistance,
+                                        unsigned long max_steps) {
     double *sols;
     double t = t_start;
     unsigned long step_count = 0;
     int steps_per_sol = (int)ceil(1.0/(density*dt));
     int sol_count = 0;
-    int steps_per_norm = 10000;
-    double *dy;
-    double norm;
+    int steps_per_check = 10000;
+    
+    // Check available memory
     size_t av_memory;
     size_t total_memory;
+    double distance = convergenceDistance(handle, y);
     cudaState = cudaMemGetInfo(&av_memory, &total_memory);
     if (cudaState != cudaSuccess) {
-        std::cout << "Failed to get available device memory";
+        std::cout << "Failed to check device memory";
         exit(-1);
     }
-    unsigned max_sols = av_memory/(100*sizeof(double));
     
-    double *times =  new double[max_sols];  // FIXME
-    cudaState = cudaMalloc((void**)&sols, av_memory/10);
-    if (cudaState != cudaSuccess) {
-        std::cout << "Device memory allocation failed.\n";
-        exit(-1);
-    }
-    cudaState = cudaMalloc((void**)&dy, size_y);
+    // Request 1% of available memory to store trajectory
+    size_t size_sols = av_memory/100;
+    unsigned max_sols = size_sols/sizeof(double);
+    
+    // Allocate space for trajectory
+    double *times =  new double[max_sols];
+    cudaState = cudaMalloc((void**)&sols, size_sols);
     if (cudaState != cudaSuccess) {
         std::cout << "Device memory allocation failed.\n";
         exit(-1);
@@ -195,13 +198,10 @@ void Integrator::integrateToConvergence(double dt, Trajectory &sol_h, double den
     cudaMemcpy(sols, &y[n-1], sizeof(double), cudaMemcpyDeviceToDevice);
     times[0] = t;
     sol_count++;
-
-    // calculate starting norm
-    (*f)(handle, y, dy, t);
-    cublasDnrm2(handle, n, dy, 1, &norm);
+    
     // Step until convergence criteria is met or max steps are reached
     std::cout << "Starting integration.\n";
-    while ( norm > threshold && step_count < max_steps) {
+    while (distance > threshold && step_count < max_steps) {
         rk4(t, dt);
         t += dt;
         step_count++;
@@ -212,47 +212,47 @@ void Integrator::integrateToConvergence(double dt, Trajectory &sol_h, double den
             times[sol_count] = t;
             sol_count++;
             
+            // Send solution pack to host if available memory runs out
             if (sol_count >= max_sols) {
                 sol_h.append(times, sols, sol_count, TrajectoryFromDevice);
                 sol_count = 0;
             }
         }
         
-        // Calculate norm every steps_per_norm steps
-        if (step_count % steps_per_norm == 0) {
-            (*f)(handle, y, dy, t);
-            cublasDnrm2(handle, n, dy, 1, &norm);
+        // Check convergence distance every steps_per_check steps
+        if (step_count % steps_per_check == 0) {
+            distance = convergenceDistance();
             
-            // Adapt steps_per_norm to relative distance between norm and threshold
-            float ratio = norm/threshold;
+            // Adapt steps_per_check to relative distance to threshold
+            double ratio = distance/threshold;
             if (ratio > 1000) {
-                steps_per_norm = 10000;
+                steps_per_check = 10000;
             } else if (ratio > 10) {
-                steps_per_norm = 1000;
+                steps_per_check = 1000;
             } else if (ratio > 2) {
-                steps_per_norm = 200;
+                steps_per_check = 200;
             } else {
-                steps_per_norm = 20;
+                steps_per_check = 20;
             }
         }
         
-        if(step_count % 5000 == 0) {
-            std::cout << "Norm: " << norm << " time: " << step_count*dt << "\n";
+        if (step_count % 5000 == 0) {
+            std::cout << "Distance: " << distance << " time: " << step_count*dt << "\n";
         }
     }
     // Report criteria for ending integration
-    if (norm <= threshold) {
-        std::cout << "Converged after " << step_count << " steps.\n Norm: " << 
-        norm << ".\n";
+    if (distance <= threshold) {
+        std::cout << "Converged after " << step_count << " steps.\n Distance: " << 
+        distance << ".\n";
     } else {
-        std::cout << "Failed to converge.\n Norm: " << norm << ".\n";
+        std::cout << "Failed to converge after " << step_count <<
+        " steps.\n Distance: " << distance << ".\n";
     }
     // Transfer solutions to host
     sol_h.append(times, sols, sol_count, TrajectoryFromDevice);
     
     // Free memory
     cudaFree(sols);
-    cudaFree(dy);
     delete[] times;
 }
 

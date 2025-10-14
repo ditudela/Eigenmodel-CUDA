@@ -4,23 +4,24 @@
 #include <memory>
 #include "../include/Integrator.hpp"
 #include "../include/Model.hpp"
+#include <functional>
 
 
 int main() {
     // Model configuration
     const int length = 400;
-    const double q = 0.99;
-    const double q0 = 0.999999;  // used for catastrophe calculation
+    const double q = 0.999999;
+    const double q0 =  0.999999;  // used for catastrophe calculation
     
     double t_start = 0.0;
-    double t_end = 10;
+    double t_end = 15;
     double dt = 1e-3;
     int steps = 500;
     double density = 10.0;
     double threshold = 1e-8;
     
     // Integrator configuration
-    std::string mode = "master";
+    std::string mode = "full";
     bool store = true;
     
     // Setup
@@ -47,10 +48,6 @@ int main() {
         return EXIT_FAILURE;
     }
     
-    // Instantiate model and integrator
-    Model Eigen(handle, length, q);
-    Integrator integrator(handle, &Eigen, pop_h, N);
-    
     std::string filename = mode + "_trajectory_len_" + std::to_string(length) + 
         "_q_" + std::to_string(q).substr(0,4) + ".txt";
     
@@ -73,11 +70,14 @@ int main() {
         // Instantiate model and integrator
         Model Eigen(handle, length, q);
         Integrator integrator(handle, &Eigen, pop_h, N);
-        sol = new Trajectory(1);  // Solo guarda la maestra
-        integrator.integrateToConvergence(dt, *sol, density, threshold);
+        sol = new Trajectory(1);  // Store only master sequence
+        // bind norm function
+        std::function<double(cublasHandle_t, const double*)> checkNorm = std::bind(&Model::getNorm, &Eigen, _1, _2);
+        // integrate
+        integrator.integrateToConvergence(dt, *sol, density, threshold, checkNorm);
+        // Store system state at final time
         integrator.updateSystem(pop_h);
-        double t[] = {0};
-        Trajectory final_pop(t, pop_h, 1, N, TrajectoryFromHost);
+        Trajectory final_pop((sol.t)->back(), pop_h, 1, N, TrajectoryFromHost);
         final_pop.toFile(std::string("Final_pop.txt"));
         
         std::string filename = mode + "_trajectory_len_" + std::to_string(length) + 
@@ -96,6 +96,7 @@ int main() {
             qrange.push_back((q*i + q0*(num-i))/num);
         }
         for (double qi : qrange) {
+            std::cout << "q = " << qi;
             memset(pop_h, 0, size_pop);
             pop_h[0] = 1.0;
             Model Eigen(handle, length, qi);
