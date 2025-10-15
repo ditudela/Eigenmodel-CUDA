@@ -29,7 +29,7 @@ public:
     
     ~Model();
     
-    void operator()(cublasHandle_t handle, const double *pop, double *dpop, double /*t*/);
+    void operator()(cublasHandle_t &handle, const double *pop, double *dpop, double /*t*/);
     double getNorm(cublasHandle_t &handle, const double *pop);
 };
 

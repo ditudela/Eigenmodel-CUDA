@@ -5,12 +5,12 @@
 #include <functional>
 #include <cuda_runtime.h>  // CUDA
 #include "cublas_v2.h"  // CUBLAS
-#include "../include/Model.hpp"
+// #include "../include/Model.hpp"
 #include "../include/Trajectory.hpp"
 
 // Forward declarations
 // class Trajectory;
-// class Model;
+class Model;
 
 class Integrator {
     // TODO: Rewrite as template mayhaps
@@ -35,8 +35,9 @@ public:
     
     Trajectory integrateTrj(double t_start, double t_end, double dt, int steps);
     void integrateToConvergence(double dt, Trajectory &sol_h, double density,
-                                double threshold, std::function<double(cublasHandle_t, double*)> convergenceDistance,
+                                double threshold, std::function<double(cublasHandle_t, const double*)> convergenceDistance,
                                 unsigned long max_steps = (ULONG_MAX-1));
+    // void integrateToConvergence(double dt, Trajectory &sol_h, double density, double threshold, unsigned long max_steps = (ULONG_MAX-1));
     void updateSystem(double *y_h);
     void resetSystem(double *y_h);
 };

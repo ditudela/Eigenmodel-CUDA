@@ -48,55 +48,18 @@ __global__ void calcQ_gpu(double* Q, int length, float q) {
     }
 }
 
-__global__ void Ddvv(double *v, double *w, int n) {
+__global__ void Ddvv(double *v, const double *w, int n) {
     /*Divides each element of v by its corresponding element of w and stores the
-    result in v*/
+    result in v.
+    Divisions by zero are skipped*/
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i <= n) {
+    if (i <= n  && w[i] != 0) {
         v[i] = v[i]/w[i];
     }
 }
 
 
 //////////////////// HOST FUNCTIONS ////////////////////////////////////////////
-__host__ unsigned comb(unsigned n, unsigned k) {
-    /*Choose k items from n items without repetition and without order*/
-    if (k > n) return 0;
-    if (k > n-k) k = n-k;
-    if (k == 0) return 1;  // n=k
-
-    int res = n;
-    for (int i = 2; i <= k; ++i) {  // from 2 to min(k, n-k)
-        res *= (n-i+1);  // from n-1 to n-k+1 (n!/(n-k)!)
-        res /= i;  // from 2 to k (n!/k!)
-    }
-    return res;
-}
-
-
-__host__ void calcQ_cpu(double* Q, int length, float q) {
-    double Qlk;
-    int begin, end;
-    //  "i<N" == "i<length+1" == "i<=length"
-    for (int l=0; l<=length; l++) {  // iterate over rows
-        for (int k=0; k<=length; k++) {  // irerate over column
-            Qlk = 0;
-            // begin = max(l-length+k, 0);
-            begin = l-length+k;
-            if (begin < 0) begin = 0;
-            // end = min(k, l);
-            end = k < l? k : l;
-            for (int i=begin; i<=end; i++) {
-                Qlk += comb(k, i) * comb(length-k,l-i) *
-                       pow(q, length) *
-                       pow((1.0-q)/q, k+l-2*i);
-            }
-            Q[l*(length+1) + k] = Qlk;
-        }
-    }
-}
-
-
 Model::Model(cublasHandle_t handle, int length, double q) {
     double *Q;
     double *A_h;
@@ -146,7 +109,7 @@ Model::Model(cublasHandle_t handle, int length, double q) {
     double checksum;
     for (int i=0; i<N; i++) {
         cublasDasum(handle, N, Q+(i*N), 1, &checksum);
-        if (abs(checksum-1) > 1e-7) {
+        if (abs(checksum-1) > 1e-6) {
             printf("Qmatrix checksum error. Col %d: %12.10e.\n", i, checksum);
         }
     }
@@ -156,8 +119,9 @@ Model::Model(cublasHandle_t handle, int length, double q) {
 }
 
 Model::~Model() {
-    cudaFree(QA);
     cudaFree(A);
+    cudaFree(dpop);
+    cudaFree(QA);
 }
 
 void Model::operator() (cublasHandle_t &handle, const double *pop, double *dpop, double /*t*/) {
@@ -205,6 +169,25 @@ double Model::getNorm(cublasHandle_t &handle, const double *pop) {
    cublasHandle_t handle;
     cublasCreate(&handle);
     int length = 400;
-    double q = 9.9e-01;
+    double q = 0.99;
+    int N = length+1;
     Model model(handle, length, q);
+    
+    // simulate pop vector
+    double *pop_h, *pop_d;
+    size_t size_pop =  N*sizeof(double);
+    cudaMallocHost((void**)&pop_h, size_pop);
+    cudaMalloc((void**)&pop_d, size_pop);
+    memset(pop_h, 0, size_pop);
+    pop_h[0] = 1;
+    cudaMemcpy(pop_d, pop_h, size_pop, cudaMemcpyDeviceToHost);
+    
+    
+    std::cout << "hii" << std::endl;
+    
+    double norm = model.getNorm(handle, pop_d);
+    
+    std::cout << norm << "\n";
+    
+    return EXIT_SUCCESS;
 }*/

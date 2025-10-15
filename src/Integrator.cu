@@ -2,9 +2,39 @@
 #include <iostream>
 #include <cstdio>
 #include <cmath>
-#include <functional>
 
 #define IDX2C(i,j,ld) (((j)*(ld))+(i))
+
+
+
+
+class Model {
+private:
+    double a;
+    int n;
+    double target;
+public:
+    Model(double a, int n, double target): a(a), n(n), target(target) {}
+    void operator() (cublasHandle_t &handle, double *y, double *dy, double /*t*/) {
+        cudaMemset((void**)&dy, 0, n*sizeof(double));
+        cublasDaxpy(handle, n, &a, y, 1, dy, 1);
+    }
+    double distThreshold(cublasHandle_t &handle, double *y) {
+        int i;
+        double ymax;
+        cublasIdamax(handle, n, y, 1, &i);
+        cudaMemcpy(&ymax, y + i, sizeof(double), cudaMemcpyDeviceToHost);
+        return target-ymax;
+    }
+};
+
+
+double calcNorm(cublasHandle_t &handle, double* y, double *dy, int n, Model *f) {
+    double norm;
+    (*f)(handle, y, dy, 0);
+    cublasDnrm2(handle, n, dy, 1, &norm);
+    return norm;
+}
 
 
 Integrator::Integrator(cublasHandle_t &handle, Model *f, double *y_h, int n){    
@@ -221,7 +251,7 @@ void Integrator::integrateToConvergence(double dt, Trajectory &sol_h, double den
         
         // Check convergence distance every steps_per_check steps
         if (step_count % steps_per_check == 0) {
-            distance = convergenceDistance();
+            distance = convergenceDistance(handle, y);
             
             // Adapt steps_per_check to relative distance to threshold
             double ratio = distance/threshold;
@@ -257,6 +287,15 @@ void Integrator::integrateToConvergence(double dt, Trajectory &sol_h, double den
 }
 
 
+/*void Integrator::integrateToConvergence(double dt, Trajectory &sol_h, double density, double threshold, unsigned long max_steps) {
+    using namespace std::placeholders;  // for _1, _2, _3...
+    double *dy = new double[n];
+    std::function<double(cublasHandle_t, const double*)> checkNorm = std::bind(calcNorm, _1, _2, dy, n, f);
+    integrateToConvergence(dt, sol_h, density, threshold, checkNorm, max_steps);
+    delete[] dy;
+}*/
+
+
 void Integrator::updateSystem(double *y_h) {
     // Copy system state to host vector
     cudaState = cudaMemcpy(y_h, y, size_y, cudaMemcpyDeviceToHost);
@@ -275,4 +314,26 @@ void Integrator::resetSystem(double *y_h) {
         std::cout << "Data transfer (host->device) failed.";
         exit(EXIT_FAILURE);
     }
+}
+
+int main(){
+    using namespace std::placeholders;  // for _1, _2, _3...
+    cublasHandle_t handle;
+    cublasCreate(&handle);
+    
+    int N = 5;
+    double y_h[N] = {0, 0.1, 0.5, 1, 2};
+    double dt = 1e-3;
+    double density = 20;
+    double threshold = 0;
+    Model toymodel(2.0, N, 2e10);
+    std::function<double(cublasHandle_t, const double*)> distance = std::bind(&Model::distThreshold, &toymodel, _1, _2);
+    
+    Integrator integrator(handle, &toymodel, y_h, N);
+    Trajectory sol(1);
+    integrator.integrateToConvergence(dt, sol, density, threshold, distance);
+    
+    sol.toFile("ToySystemSol");
+    
+    cublasDestroy(handle);
 }

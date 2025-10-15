@@ -64,7 +64,7 @@ int main() {
         "_q_" + std::to_string(q).substr(0,4) + ".txt";
         
         if (store) sol->toFile(filename);
-        delete sol;
+        delete[] sol;
         
     } else if (mode == "master"){
         // Instantiate model and integrator
@@ -84,7 +84,7 @@ int main() {
         "_q_" + std::to_string(q).substr(0,4) + ".txt";
         
         if (store) sol->toFile(filename);
-        delete sol;
+        delete[] sol;
         
     } else if (mode == "catastrophe") {
         
@@ -107,7 +107,8 @@ int main() {
         }
         std::string filename = mode + "_len_" + std::to_string(length) + ".txt";
         if (store) catastrophe->toFile(filename);
-        delete catastrophe;
+        delete[] catastrophe;
+        delete[] sol;
     }
 
     // Cleanup
