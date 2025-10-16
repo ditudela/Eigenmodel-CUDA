@@ -108,7 +108,11 @@ int main0() {
 }
 
 int main() {
-    Trajectory trajectory("full_trajectory_len_400_q_0.999999.txt");
-    trajectory.print((trajectory.t)->size());
+    {
+        Trajectory trajectory("full_trajectory_len_400_q_0.999999.txt");
+        // trajectory.print(trajectory.len-1);
+        std::cout << "Finishing scope\n";
+    }
+    std::cout << "Finishing main\n";
     return EXIT_SUCCESS;
 }

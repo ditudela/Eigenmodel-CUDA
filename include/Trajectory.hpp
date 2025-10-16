@@ -2,7 +2,6 @@
 #define _TRAJECTORY_
 
 #include <string>
-#include <memory>
 #include <vector>
 
 typedef int TrajectoryMode_t;
@@ -18,7 +17,7 @@ private:
 public:
     int n;  // number (in words) of individual trajectories
     int len;  // length (in words) of individual trajectories
-    std::unique_ptr< std::vector<double> > t, data;  // time and data vectors
+    std::vector<double> t, data;  // time and data vectors
     
     // Constructor from data stored in host or device memory
     Trajectory(double *t_in, double *data_in, int rows, int cols, TrajectoryMode_t mode);
@@ -27,6 +26,8 @@ public:
     // Constructor from data in file
     Trajectory(std::string filename);
     Trajectory(const char filename[]);
+    
+    ~Trajectory();
     
     // append new time and data to the end of the trajectory
     void append(double* t_app, double* data_app, int rows_app, TrajectoryMode_t mode);

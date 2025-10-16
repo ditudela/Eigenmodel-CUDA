@@ -9,36 +9,36 @@
 Trajectory::Trajectory(double *t_in, double *data_in, int rows, int cols, TrajectoryMode_t mode)
     : n(cols), len(rows),
       // initialize empty vectors
-      t(std::make_unique< std::vector<double> >()),
-      data(std::make_unique< std::vector<double> >())
+      t(std::vector<double>()),
+      data(std::vector<double>())
 {
-    t->insert(t->begin(), t_in, t_in + rows);
+    t.insert(t.begin(), t_in, t_in + rows);
     
     if(mode == TrajectoryFromDevice) {
-        data->resize(n*rows);
-        cudaState = cudaMemcpy(&(*data)[0], data_in, n*rows*sizeof(double), cudaMemcpyDeviceToHost);
+        data.resize(n*rows);
+        cudaState = cudaMemcpy(&data[0], data_in, n*rows*sizeof(double), cudaMemcpyDeviceToHost);
         if (cudaState != cudaSuccess) {
         std::cout <<  "Data transfer (device->host) failed.\n";
         exit(-1);
         }
     } else if (mode == TrajectoryFromHost) {
-        data->insert(data->begin(), data_in, data_in + n*rows);
+        data.insert(data.begin(), data_in, data_in + n*rows);
     }
     
 }
 
 Trajectory::Trajectory(int cols)
     : n(cols), len(0),
-      t(std::make_unique< std::vector<double> >()),
-      data(std::make_unique< std::vector<double> >())
+      t(std::vector<double>()),
+      data(std::vector<double>())
 { }
 
 
 // Constructor for filename calls
 Trajectory::Trajectory(std::string filename)
     // initialize empty vectors
-    :   t(std::make_unique< std::vector<double> >()),
-        data(std::make_unique< std::vector<double> >())
+    :   t(std::vector<double>()),
+        data(std::vector<double>())
 {
     std::string extension = getFilenameExtension(filename);
     if (extension == "csv" || extension == "txt") {
@@ -57,18 +57,18 @@ Trajectory::Trajectory(std::string filename)
             // Get time
             pos = line.find(sep);
             num = std::stod(line.substr(0, pos));
-            t->push_back(num);
+            t.push_back(num);
             line.erase(0, pos + sep.length());
             // Split the rest
             numbers = splitToDouble(line, sep);
             // Append numbers to data
-            data->insert(data->end(), numbers.begin(), numbers.end());
+            data.insert(data.end(), numbers.begin(), numbers.end());
             if(firstIt) {
-                n = data->size();
+                n = data.size();
                 firstIt = false;
             }
         }
-        len = t->size();
+        len = t.size();
     }
 }
 
@@ -77,19 +77,21 @@ Trajectory::Trajectory(std::string filename)
 Trajectory::Trajectory(const char filename[])
     : Trajectory::Trajectory(std::string(filename)) {}
 
+Trajectory::~Trajectory() = default;
+
 
 void Trajectory::append(double* t_app, double* data_app, int rows_app, TrajectoryMode_t mode) {
-    t->insert(t->end(), t_app, t_app + rows_app);
+    t.insert(t.end(), t_app, t_app + rows_app);
     if (mode == TrajectoryFromDevice) {
-        data->resize(data->size() + n*rows_app);
-        cudaState = cudaMemcpy(&(*data)[data->size()-n*rows_app], data_app, n*rows_app*sizeof(double), cudaMemcpyDeviceToHost);
+        data.resize(data.size() + n*rows_app);
+        cudaState = cudaMemcpy(&data[data.size()-n*rows_app], data_app, n*rows_app*sizeof(double), cudaMemcpyDeviceToHost);
         // cudaState = cudaMemcpy(data->end() - n*rows_app, data_app, n*rows_app*sizeof(double), cudaMemcpyDeviceToHost);
         if (cudaState != cudaSuccess) {
             std::cout <<  "Data transfer (device->host) failed.\n";
             exit(-1);
         }
     } else if (mode == TrajectoryFromHost) {
-        data->insert(data->end(), data_app, data_app + n*rows_app);
+        data.insert(data.end(), data_app, data_app + n*rows_app);
     }
 }
 
@@ -136,14 +138,14 @@ void Trajectory::toFile(std::string filename) {
         std::string sep = (extension == "csv") ? "," : "\t";
         for (int i=0; i<len; i++) {
             // Write row i
-            sprintf(number, "%8.6e", t->at(i));
+            sprintf(number, "%8.6e", t.at(i));
             file << number << sep;
             int j;
             for (j=0; j<n-1; j++) {  // skip last to avoid hanguing separator
-                sprintf(number, "%8.6e", data->at(i*n + j));
+                sprintf(number, "%8.6e", data.at(i*n + j));
                 file << number << sep;
             }
-            sprintf(number, "%8.6e", data->at(i*n + j));
+            sprintf(number, "%8.6e", data.at(i*n + j));
             file << number << "\n";  // newline after last element
         }
     } else if (extension == "bin" || extension.empty()) {
@@ -169,14 +171,14 @@ void Trajectory::print() {
     std::cout << "\n";
     char number[15];
     for (int i=0; i<len; i++) {
-        sprintf(number, "%8.6e", t->at(i));
+        sprintf(number, "%8.6e", t.at(i));
         std::cout << number << "\t";
         int j;
         for (j=0; j<n-1; j++) {
-            sprintf(number, "%8.6e", data->at(i*n + j));
+            sprintf(number, "%8.6e", data.at(i*n + j));
             std::cout << number << "\t";
         }
-        sprintf(number, "%8.6e", data->at(i*n + j));
+        sprintf(number, "%8.6e", data.at(i*n + j));
             std::cout << number << "\n";
     }
 }
@@ -184,23 +186,24 @@ void Trajectory::print() {
 void Trajectory::print(int row, int col) {
     char number[15];
     if (col == -1){
-        sprintf(number, "%8.6e", t->at(row));
+        sprintf(number, "%8.6e", t.at(row));
         std::cout << number << "\t";
+        int j;
         for (j=0; j<n-1; j++) {
-                sprintf(number, "%8.6e", data->at(row*n + j));
+                sprintf(number, "%8.6e", data.at(row*n + j));
                 std::cout << number << "\t";
             }
-        sprintf(number, "%8.6e", data->at(i*n + j));
+        sprintf(number, "%8.6e", data.at(row*n + j));
         std::cout << number << "\n";
     } else if (row == -1) {
         for (int i=0; i<len; i++) {
-            sprintf(number, "%8.6e", t->at(i));
+            sprintf(number, "%8.6e", t.at(i));
             std::cout << number << "\t";
-            sprintf(number, "%8.6e", data->at(i*n + col));
+            sprintf(number, "%8.6e", data.at(i*n + col));
             std::cout << number << "\n";
         }
     } else {
-        throw std::logic_error("Slicing not yet implemented")
+        throw std::logic_error("Slicing not yet implemented");
     }
 }
 
