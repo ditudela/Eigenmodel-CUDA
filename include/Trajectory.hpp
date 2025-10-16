@@ -14,8 +14,10 @@ private:
     cudaError_t cudaState;  // cuda error states
     // Return all characters after the last ".", or empty string if no ".".
     std::string getFilenameExtension(std::string filename);
+    std::vector<double> splitToDouble(std::string s, const std::string sep);
 public:
     int n;  // number (in words) of individual trajectories
+    int len;  // length (in words) of individual trajectories
     std::unique_ptr< std::vector<double> > t, data;  // time and data vectors
     
     // Constructor from data stored in host or device memory
@@ -30,6 +32,7 @@ public:
     void append(double* t_app, double* data_app, int rows_app, TrajectoryMode_t mode);
     // Print contents to cout
     void print();
+    void print(int row, int col = -1);
     // Saves data to file in format especified by filename extension
     void toFile(std::string);
     void toFile(const char filename[]);

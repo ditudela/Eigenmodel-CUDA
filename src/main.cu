@@ -1,21 +1,20 @@
 // -*- coding: utf-8 -*-
 #include <iostream>
 #include <string>
-#include <memory>
 #include "../include/Integrator.hpp"
 #include "../include/Model.hpp"
 
 
-int main() {
+int main0() {
     // Model configuration
     const int length = 400;
-    const double q = 0.99;
-    const double q0 = 0.999999;  // used for catastrophe calculation
+    const double q = 0.999999;
+    const double q0 = 0.99;  // used for catastrophe calculation
     
     double t_start = 0.0;
-    double t_end = 10;
+    double t_end = 1000;
     double dt = 1e-3;
-    int steps = 500;
+    int steps = 10000;
     double density = 10.0;
     double threshold = 1e-8;
     
@@ -47,24 +46,17 @@ int main() {
         return EXIT_FAILURE;
     }
     
-    // Instantiate model and integrator
-    Model Eigen(handle, length, q);
-    Integrator integrator(handle, &Eigen, pop_h, N);
-    
-    std::string filename = mode + "_trajectory_len_" + std::to_string(length) + 
-        "_q_" + std::to_string(q).substr(0,4) + ".txt";
-    
     // TODO: find out how a smart pointer would fit here
     Trajectory *sol = nullptr;
     
     if (mode == "full") {
         // Instantiate model and integrator
         Model Eigen(handle, length, q);
-        Integrator integrator(handle, &Eigen, pop_h, N);
+        RK4 integrator(handle, &Eigen, pop_h, N);
         sol = new Trajectory(integrator.integrateTrj(t_start, t_end, dt, steps));
         
         std::string filename = mode + "_trajectory_len_" + std::to_string(length) + 
-        "_q_" + std::to_string(q).substr(0,4) + ".txt";
+        "_q_" + std::to_string(q) + ".txt";
         
         if (store) sol->toFile(filename);
         delete sol;
@@ -72,16 +64,16 @@ int main() {
     } else if (mode == "master"){
         // Instantiate model and integrator
         Model Eigen(handle, length, q);
-        Integrator integrator(handle, &Eigen, pop_h, N);
+        RK4strict integrator(handle, &Eigen, pop_h, N);
         sol = new Trajectory(1);  // Solo guarda la maestra
-        integrator.integrateToConvergence(dt, *sol, density, threshold);
-        integrator.updateSystem(pop_h);
+        integrator.integrateToConvergence(t_start, dt, *sol, density, threshold);
+        integrator.systemToHost(pop_h);
         double t[] = {0};
         Trajectory final_pop(t, pop_h, 1, N, TrajectoryFromHost);
         final_pop.toFile(std::string("Final_pop.txt"));
         
         std::string filename = mode + "_trajectory_len_" + std::to_string(length) + 
-        "_q_" + std::to_string(q).substr(0,4) + ".txt";
+        "_q_" + std::to_string(q) + ".txt";
         
         if (store) sol->toFile(filename);
         delete sol;
@@ -99,9 +91,9 @@ int main() {
             memset(pop_h, 0, size_pop);
             pop_h[0] = 1.0;
             Model Eigen(handle, length, qi);
-            Integrator integrator(handle, &Eigen, pop_h, N);
-            integrator.integrateToConvergence(dt, *sol, density, threshold);
-            integrator.updateSystem(pop_h);
+            RK4strict integrator(handle, &Eigen, pop_h, N);
+            integrator.integrateToConvergence(t_start, dt, *sol, density, threshold);
+            integrator.systemToHost(pop_h);
             catastrophe->append(&qi, pop_h, 1, TrajectoryFromHost);
         }
         std::string filename = mode + "_len_" + std::to_string(length) + ".txt";
@@ -112,5 +104,11 @@ int main() {
     // Cleanup
     cublasDestroy(handle);
     cudaFree(pop_h);
+    return EXIT_SUCCESS;
+}
+
+int main() {
+    Trajectory trajectory("full_trajectory_len_400_q_0.999999.txt");
+    trajectory.print((trajectory.t)->size());
     return EXIT_SUCCESS;
 }

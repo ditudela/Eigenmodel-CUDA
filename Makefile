@@ -29,3 +29,4 @@ clean:
 
 deepclean:
 	rm ${BIN}/*
+	$(MAKE) clean

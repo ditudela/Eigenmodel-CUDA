@@ -7,35 +7,50 @@
 #include "../include/Model.hpp"
 #include "../include/Trajectory.hpp"
 
-// Forward declarations
-// class Trajectory;
-// class Model;
-
 class Integrator {
-    // TODO: Rewrite as template mayhaps
-private:
-    Model *f;  // A class representing the system to be integrated
-    double *y, *y0, *k, *b;  // host pointers pointing to device memory
-    double dt;  // step size
-    int n;  // state vector length
-    size_t size_y;
-    cublasHandle_t handle;
-    cudaError_t cudaState;
-    cublasStatus_t cublasState;
-
-    void rk4(double t, double dt);  // fixed-step stepper
+protected:
+    Model *f;
+    double *y;                   // State vector
+    double t;
+    int n;                       // State vector lenght
+    size_t size_y;               // State vector size
+    cudaError_t cudaState;       // CUDA error codes
+    cublasStatus_t cublasState;  // cuBLAS error codes
+    cublasHandle_t handle;       // cuBLAS handler
+    
+    virtual void step(double t, double dt) = 0;
+    virtual double distanceToConvergence() = 0;  // distance to convergence
     
 public:
-    double t_start, t_end, dt_return;
     
-    Integrator(cublasHandle_t &handle, Model *f, double *y_h, int n);  // constructor
-
-    ~Integrator();  // destructor
+    Integrator(cublasHandle_t &handle, Model *f, double *y_h, int n);
+    
+    ~Integrator();
     
     Trajectory integrateTrj(double t_start, double t_end, double dt, int steps);
-    void integrateToConvergence(double dt, Trajectory &sol_h, double density, double threshold = 1e-6, unsigned long max_steps = (ULONG_MAX-1));
-    void updateSystem(double *y_h);
-    void resetSystem(double *y_h);
+    void integrateToConvergence(double t_start, double dt, Trajectory &sol_h, double density,
+                                double threshold, unsigned long max_steps = (ULONG_MAX-1));
+    void systemToHost(double *y_h, double t_h = -1);
+    void systemToDevice(double *y_h);
+};
+
+class RK4 : public Integrator {
+protected:
+    double *y0, *k, *b;
+    
+    void step(double t, double dt);
+    double distanceToConvergence();
+
+public:
+    RK4(cublasHandle_t &handle, Model *f, double *y_h, int n);
+    ~RK4();
+};
+
+class RK4strict : public RK4 {
+protected:
+    double distanceToConvergence();
+public:
+    RK4strict(cublasHandle_t &handle, Model *f, double *y_h, int n);
 };
 
 #endif

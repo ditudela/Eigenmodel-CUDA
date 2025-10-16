@@ -1,4 +1,5 @@
 #include "../include/Model.hpp"
+#include "../include/Integrator.hpp"
 #include <stdio.h>  // input and output
 #include <iostream>
 #include <stdlib.h>  
@@ -9,7 +10,7 @@
 //////////////////// DEVICE FUNCTIONS //////////////////////////////////////////
 __device__ double logcomb_gpu(unsigned n, unsigned k) {
     /*Choose k items from n items without repetition and without order*/
-    if (k > n) return (-1)*INFINITY;
+    if (k > n) {return (-1)*INFINITY;}  // TODO: do something about this
     if (k > n-k) k = n-k;
     if (k == 0) return 0;  // n==k
 
@@ -38,9 +39,9 @@ __global__ void calcQ_gpu(double* Q, int length, float q) {
         // end = min(k, l);
         end = k < l? k : l;
         for (int i=begin; i<=end; i++) {
-                Qlk += exp(logcomb_gpu(k, i) + logcomb_gpu(length-k,l-i) +
-                       length*log(q) +
-                       (k+l-2*i)*log((1.0-q)/q));
+            Qlk += exp(logcomb_gpu(k, i) + logcomb_gpu(length-k,l-i) +
+                   length*log(q) +
+                   (k+l-2*i)*log((1.0-q)/q));
         }
         // Note column-major index
         Q[IDX2C(l,k,length+1)] = Qlk;
@@ -101,7 +102,7 @@ Model::Model(cublasHandle_t handle, int length, double q) {
     }
     A_h[N-1] = A_master;
     // Transfer A to device
-    cudaState = cudaMalloc((void**)&(A), size_pop);
+    cudaState = cudaMalloc((void**)&A, size_pop);
     if (cudaState != cudaSuccess) {
         printf("Device memory allocation failed.\n");
         exit(-1);
@@ -122,6 +123,15 @@ Model::Model(cublasHandle_t handle, int length, double q) {
     // Calculate Q matrix
     calcQ_gpu<<<gridDim, blockDim>>>(Q, length, q);
     cudaDeviceSynchronize();
+    // iterate over columns and check they all sum 1
+    for (int i=0; i<N; i++) {
+        double checksum = 0;
+        cublasDasum(handle, N, Q+(N*i), 1, &checksum);
+        if (std::abs(1-checksum) > 1e-10) {
+            std::cout << "Q matrix checksum error on col " << i << ": " << 
+            abs(1-checksum) << "\n";
+        }
+    }
     // Compute QA = Q*A (vector element * matrix column, matrix on the right)
     cublasDdgmm(handle, CUBLAS_SIDE_RIGHT, N, N, Q, N, A, 1, QA, N);
     cudaFree(Q);  // Will no longuer use Q matrix
