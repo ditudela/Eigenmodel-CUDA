@@ -3,6 +3,7 @@
 
 #include <cuda_runtime.h>  // CUDA
 #include "cublas_v2.h"  // CUBLAS
+#include "../include/Integrator.hpp"
 
 
 // Calculates number of ways to choose k items from n items without repetition and without order
@@ -14,7 +15,7 @@ __host__ unsigned comb(unsigned n, unsigned k);
 
 __host__ void calcQ_cpu(double* Q, int length, float q);
 
-class Model {
+class Eigen : public Model {
     private:
     double *QA, *A;
     int N;
@@ -25,9 +26,9 @@ public:
     const double A0 = 2.0;
     const double A_master = 10.0;
     
-    Model(cublasHandle_t handle, int length, double q);
+    Eigen(cublasHandle_t handle, int length, double q);
     
-    ~Model();
+    ~Eigen();
     
     void operator()(cublasHandle_t handle, const double *pop, double *dpop, double /*t*/);
 };

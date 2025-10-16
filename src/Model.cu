@@ -1,5 +1,4 @@
 #include "../include/Model.hpp"
-#include "../include/Integrator.hpp"
 #include <stdio.h>  // input and output
 #include <iostream>
 #include <stdlib.h>  
@@ -88,7 +87,7 @@ __host__ void calcQ_cpu(double* Q, int length, float q) {
 }
 
 
-Model::Model(cublasHandle_t handle, int length, double q) {
+Eigen::Eigen(cublasHandle_t handle, int length, double q) {
     double *Q;
     double *A_h;
     this->N = length + 1;
@@ -137,12 +136,12 @@ Model::Model(cublasHandle_t handle, int length, double q) {
     cudaFree(Q);  // Will no longuer use Q matrix
 }
 
-Model::~Model() {
+Eigen::~Eigen() {
     cudaFree(QA);
     cudaFree(A);
 }
 
-void Model::operator() (cublasHandle_t handle, const double *pop, double *dpop, double /*t*/) {
+void Eigen::operator() (cublasHandle_t handle, const double *pop, double *dpop, double /*t*/) {
     // Assuming constant population
     double phi;
     double one = 1;

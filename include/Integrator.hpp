@@ -4,8 +4,12 @@
 #include <climits>
 #include <cuda_runtime.h>  // CUDA
 #include "cublas_v2.h"  // CUBLAS
-#include "../include/Model.hpp"
 #include "../include/Trajectory.hpp"
+
+class Model {
+public:
+    virtual void operator() (cublasHandle_t handle, const double *y, double *dy, double t) = 0;
+};
 
 class Integrator {
 protected:
