@@ -4,21 +4,21 @@
 #include "../include/Model.hpp"
 
 
-int main0() {
+int main() {
     // Model configuration
     const int length = 400;
     const double q = 0.999999;
     const double q0 = 0.99;  // used for catastrophe calculation
     
     double t_start = 0.0;
-    double t_end = 1000;
-    double dt = 1e-3;
-    int steps = 10000;
-    double density = 10.0;
+    double t_end = 150;
+    double dt = 1e-2;
+    int steps = 1500;
+    double density = 0.1;
     double threshold = 1e-8;
     
     // Integrator configuration
-    std::string mode = "master";
+    std::string mode = "full";
     bool store = true;
     
     // Setup
@@ -36,7 +36,7 @@ int main0() {
         return EXIT_FAILURE;
     }
     memset(pop_h, 0, size_pop);
-    pop_h[0] = 1.0;
+    pop_h[0] = 1;
     
     // Instantiate cublas handle
     cublasState = cublasCreate(&handle);
@@ -105,41 +105,28 @@ int main0() {
     return EXIT_SUCCESS;
 }
 
-int main() {
+/*int main0() {    
     Trajectory base("full_trajectory_len_400_q_0.999999.txt");
-    
     // Model configuration
-    const int length = 400;
+    const int length = base.n-1;
     const double q = 0.999999;
-    const double q0 = 0.99;  // used for catastrophe calculation
+    // const double q0 = 0.99;  // used for catastrophe calculation
     
-    double t_start = 0.0;
-    double t_end = 1000;
+    double t_start = base.t.at(base.len-1);
+    double t_end = t_start + 1000;
     double dt = 1e-3;
     int steps = 10000;
     double density = 10.0;
     double threshold = 1e-8;
     
     // Integrator configuration
-    std::string mode = "master";
-    bool store = true;
+    // bool store = true;
     
     // Setup
     const int N = length + 1;  // Number of hamming classes
-    double *pop_h;  // host population vector
-    size_t size_pop = N*sizeof(double);
     cudaError_t cudaState;
     cublasStatus_t cublasState;  // used to check status after cublas library calls
     cublasHandle_t handle;  // cublas handle
-    
-    // Generate initial population on non pageable memory
-    cudaState = cudaMallocHost((double**)&pop_h, size_pop);
-    if (cudaState != cudaSuccess) {
-        std::cout << "Host memory allocation failed miserably.\n";
-        return EXIT_FAILURE;
-    }
-    memset(pop_h, 0, size_pop);
-    pop_h[0] = 1.0;
     
     // Instantiate cublas handle
     cublasState = cublasCreate(&handle);
@@ -149,9 +136,32 @@ int main() {
     }
     
     Eigen eigen(handle, length, q);
-    RK4strict integrator(handle, &eigen, pop_h, N);
+    RK4strict integrator(handle, &eigen, &base.data.at(base.n*(base.len-1)), N);
+    integrator.integrateToConvergence(t_start, dt, base, density, threshold);
+    double *pop_h = new double[N];
+    
+    integrator.systemToHost(pop_h);
+    for (int i=0; i<N; i++) {
+        std::cout << pop_h[i] << "\t";
+    }
+    std::cout << "\n";
     
     cublasDestroy(handle);
-    cudaFree(pop_h);
+    delete[] pop_h;
     return EXIT_SUCCESS;
-}
+}*/
+
+/*int main0() {
+    int length = 50;
+    double q = 0.99;
+    int N = length + 1;
+    
+    // Instantiate cublas handle
+    cublasHandle_t handle;
+    cublasCreate(&handle);
+    
+    Eigen eigen(handle, length, q);
+    eigen.QAtoFile("QA_CUDA_len50_q0.99.txt");
+    
+    cublasDestroy(handle);
+}*/

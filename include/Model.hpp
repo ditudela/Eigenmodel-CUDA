@@ -31,6 +31,7 @@ public:
     ~Eigen();
     
     void operator()(cublasHandle_t handle, const double *pop, double *dpop, double /*t*/);
+    void QAtoFile(const char filename[]);
 };
 
 #endif

@@ -1,6 +1,7 @@
 #include "../include/Model.hpp"
 #include <stdio.h>  // input and output
 #include <iostream>
+#include <fstream>
 #include <stdlib.h>  
 #include <math.h>  // pow function
 #define IDX2C(i,j,ld) (((j)*(ld))+(i))  // column-major index
@@ -87,10 +88,11 @@ __host__ void calcQ_cpu(double* Q, int length, float q) {
 }
 
 
-Eigen::Eigen(cublasHandle_t handle, int length, double q) {
+Eigen::Eigen(cublasHandle_t handle, int length, double q)
+: N(length + 1)
+{
     double *Q;
     double *A_h;
-    this->N = length + 1;
     size_pop = N * sizeof(double);
     size_t size_Q = N * size_pop;
     // Initialize A within host
@@ -151,4 +153,25 @@ void Eigen::operator() (cublasHandle_t handle, const double *pop, double *dpop, 
     
     // QA @ pop + (-phi)*pop
     cublasDgemv(handle, CUBLAS_OP_N, N, N, &one, QA, N, pop, 1, &phi, dpop, 1);
+}
+
+void Eigen::QAtoFile(const char filename[]) {
+    std::cout << "storing " << filename << "\n";
+    double *QA_h = new double[N*N];
+    cudaState = cudaMemcpy(QA_h, QA, N*N*sizeof(double), cudaMemcpyDeviceToHost);
+    
+    char number[17];
+    char format[] = "%10.8e";
+    std::ofstream file(filename);
+    
+    for (int i=0; i<N; i++) {
+        int j;
+        for (j=0; j<N-1; j++) {  // skip last to avoid hanguing separator
+            sprintf(number, format, QA_h[i + j*N]);
+            file << number << "\t";
+        }
+        sprintf(number, format, QA_h[i + j*N]);
+        file << number << "\n";  // newline after last element
+    }
+    delete[] QA_h;
 }

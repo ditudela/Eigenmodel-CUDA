@@ -200,7 +200,7 @@ void QtoFile(int length, double q) {
     
     dim3 blockDim(BLOCK_SIZE, BLOCK_SIZE);
     dim3 gridDim(1+(N+1)/BLOCK_SIZE, 1+(N+1)/BLOCK_SIZE);
-    calcQ_gpulog<<<gridDim, blockDim>>>(Q_d, length, q);
+    calcQ_gpu<<<gridDim, blockDim>>>(Q_d, length, q);
     cudaDeviceSynchronize();
     
     std::cout << "Finished calculation."  << std::endl;
@@ -223,8 +223,8 @@ void QtoFile(int length, double q) {
     
     std::ofstream file(filename);
     
-    char number[15];
-    char format[] = "%8.6e";
+    char number[17];
+    char format[] = "%10.8e";
     
     for (int i=0; i<N; i++) {
         int j;
@@ -238,7 +238,19 @@ void QtoFile(int length, double q) {
     
     free(Q_h);
     cudaFree(Q_d);
-}    
+}
+
+
+void checkQ(double *Q, int length) {
+    int N = length + 1;
+    for (int j=0; j<N; j++) {
+        double checksum = 0;
+        for (int i=0; i<N; i++) {
+            checksum += Q[i*N+j];
+        }
+        dif = std::abs()
+    }
+} 
 
 
 void bench(int length){
@@ -346,7 +358,7 @@ void bench(int length){
 
 
 int main() {
-    const int length = 600;
+    const int length = 50;
     const double q = 0.99;
     QtoFile(length,q);
     return EXIT_SUCCESS;

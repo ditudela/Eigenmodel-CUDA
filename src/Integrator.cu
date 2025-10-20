@@ -1,7 +1,9 @@
 #include "../include/Integrator.hpp"
 #include <iostream>
+#include <vector>
 #include <cstdio>
 #include <cmath>
+#include <new>  // bad_alloc exception
 
 
 __global__ void Ddvv(double *v, const double *w, int n) {
@@ -14,6 +16,11 @@ __global__ void Ddvv(double *v, const double *w, int n) {
     }
 }
 
+__global__ void compv(const double *v, const double *w, bool *result int n) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i <= n) result[i] = (v[i] == w[i]);
+}
+
 
 Integrator::Integrator(cublasHandle_t &handle, Model *f, double *y_h, int n)
 :   handle(handle), f(f), n(n)
@@ -24,7 +31,7 @@ Integrator::Integrator(cublasHandle_t &handle, Model *f, double *y_h, int n)
     // Check success
     if(cudaState != cudaSuccess) {
         std::cout << "Device memory allocation failed.\n";
-        exit(EXIT_FAILURE);
+        throw std::bad_alloc();
     }
     // Transfer y from host to device (y_d <- y_h)
     cudaState = cudaMemcpy(y, y_h, size_y, cudaMemcpyHostToDevice);
@@ -41,6 +48,7 @@ Integrator::~Integrator() {
 
 Trajectory Integrator::integrateTrj(double t_start, double t_end, double dt, int steps) {
     double *sols;
+    double *ders; // DEBUG
     double t = t_start;
     int sol_count = 0;
     unsigned long step_count = 0;
@@ -49,22 +57,48 @@ Trajectory Integrator::integrateTrj(double t_start, double t_end, double dt, int
     
     
     // Allocate device memory for trajectory
-    cudaMalloc((double**)&sols, size_sols);
+    cudaState = cudaMalloc((double**)&sols, size_sols);
+    if (cudaState != cudaSuccess) {
+        std::cout << "Failed to allocate device memory";
+        throw std::bad_alloc();
+    }
+    // DEBUG: allocate memory for derivatives
+    double *dy;
+    cudaState = cudaMalloc((double**)&dy, size_y);
+    if (cudaState != cudaSuccess) {
+        std::cout << "Failed to allocate device memory";
+        throw std::bad_alloc();
+    }
+    cudaState = cudaMalloc((double**)&ders, size_sols);
+    if (cudaState != cudaSuccess) {
+        std::cout << "Failed to allocate device memory";
+        throw std::bad_alloc();
+    }
     // Allocate host memory for times
     double *times = new double[steps+1];
 
     std::cout << "Starting integration." << std::endl;
-
-    //store initial condition
+    
+    // DEBUG: store initial derivative
+    (*f)(handle, y, dy, t);
+    cudaMemcpy(ders+(n*sol_count), dy, size_y, cudaMemcpyDeviceToDevice);
+    
+    // store initial condition
     cudaMemcpy(sols, y, size_y, cudaMemcpyDeviceToDevice);
     times[sol_count] = t;
     sol_count++;
     step_count++;
 
     // step while not at t_end
-    while (t < t_end) {  
-        step(t, dt);  // (t, f(t)) -> step -> (t + dt, f(t + dt))
+    while (t < t_end) {
         step_count++;
+        // DEBUG: Store the value of the derivative
+        (*f)(handle, y, dy, t);
+        if (step_count % steps_per_sol == 0) {
+            cudaState = cudaMemcpy(ders+(n*sol_count), dy, size_y, cudaMemcpyDeviceToDevice);
+        }
+        
+        step(t, dt);  // (t, f(t)) -> step -> (t + dt, f(t + dt))
         t += dt;
         if (step_count % steps_per_sol == 0) {
             // Store solution
@@ -72,7 +106,7 @@ Trajectory Integrator::integrateTrj(double t_start, double t_end, double dt, int
             if (cudaState != cudaSuccess) {
                 std::cout << "Integrator: Device -> Device memcpy failed.\n";
                 std::cout << "CUDA Error: " << cudaGetErrorString(cudaState) << "\n";
-                exit(-1);
+                exit(EXIT_FAILURE);
             }
             times[sol_count] = t;
             sol_count++;
@@ -90,43 +124,62 @@ Trajectory Integrator::integrateTrj(double t_start, double t_end, double dt, int
     
     std::cout << "Finished integration." << std::endl;
     
+    // DEBUG: store derivatives to file
+    Trajectory ders_h = Trajectory(times, ders, sol_count, n, TrajectoryFromDevice);
+    ders_h.toFile("derivatives.txt");
+    
     // Instantiate return object
     Trajectory sol = Trajectory(times, sols, sol_count, n, TrajectoryFromDevice);
     
+    //DEBUG: cleanup
+    cudaFree(ders);
+    cudaFree(dy);
+    
     // Cleanup and return
     cudaFree(sols);
-    delete times;
+    delete[] times;
     return sol;
 }
 
-void Integrator::integrateToConvergence(double t_start, double dt, Trajectory &sol_h, double density, double threshold, unsigned long max_steps) {
-    double *sols;
+void Integrator::pythagorean(double t_start, double dt, Trajectory &sol_h, double density, double threshold, unsigned long max_steps) {
+    // Variables
     double t = t_start;
     unsigned long step_count = 0;
+    double *sols;  // Solution storage in device memory
+    // steps between each solution
     int steps_per_sol = (int)ceil(1.0/(density*dt));
     int sol_count = 0;
     int steps_per_check = 10000;
-    double *dy;
     double distance = distanceToConvergence();
+    // Kernel launch variables
+    int BLOCK_SIZE = (n >= 1024) ? 1024 : 32*(1+((n-1)/32));
+    dim3 blockDim(BLOCK_SIZE);
+    dim3 gridDim(1+(n+1)/BLOCK_SIZE);
+    // Device memory operations
     size_t av_memory;
     size_t total_memory;
     cudaState = cudaMemGetInfo(&av_memory, &total_memory);
     if (cudaState != cudaSuccess) {
         std::cout << "Failed to get available device memory";
-        exit(-1);
+        exit(EXIT_FAILURE);
     }
-    unsigned max_sols = av_memory/(100*sizeof(double));
-    
-    double *times =  new double[max_sols];  // FIXME
-    cudaState = cudaMalloc((void**)&sols, av_memory/10);
+    size_t size_sols = av_memory/100;  // get 1% of memory
+    unsigned max_sols = size_sols/(sizeof(double));
+    double *times =  new double[max_sols];
+    cudaState = cudaMalloc((void**)&sols, size_sols);
     if (cudaState != cudaSuccess) {
         std::cout << "Device memory allocation failed.\n";
-        exit(-1);
+        throw std::bad_alloc();
     }
-    cudaState = cudaMalloc((void**)&dy, size_y);
+    size_t size_comp = n*sizeof(bool);
+    // cup comparators
+    bool c;
+    vector<bool> *comp_h(n);
+    bool *comp_d;
+    cudaState = cudaMalloc((void**)&c, size_comp);
     if (cudaState != cudaSuccess) {
         std::cout << "Device memory allocation failed.\n";
-        exit(-1);
+        throw std::bad_alloc();
     }
     
     // store initial solution
@@ -136,7 +189,102 @@ void Integrator::integrateToConvergence(double t_start, double dt, Trajectory &s
 
     // Step until convergence criteria is met or max steps are reached
     std::cout << "Starting integration.\n";
-    while ( distance > threshold && step_count < max_steps) {
+    while (distance > threshold && step_count < max_steps) {
+        step(t, dt);
+        t += dt;
+        step_count++;
+        
+        // check change
+        compv<<<gridDim, blockDim>>>(y, dy, comp_d, n);
+        cudaState = cudaDeviceSynchronize();
+        cudaMemcpy(comp_h.begin(), comp_d, size_comp, cudaMemcpyDeviceToHost);
+        for (bool c : comp_h) {
+            if (!c) {
+                // One is different. Continue integrating.
+                break
+            }
+        }
+        // Store solution every steps_per_sol steps
+        if (step_count % steps_per_sol == 0) {
+            cudaMemcpy(sols + sol_count, &y[n-1], sizeof(double), cudaMemcpyDeviceToDevice);
+            times[sol_count] = t;
+            sol_count++;
+            
+            if (sol_count >= max_sols) {
+                sol_h.append(times, sols, sol_count, TrajectoryFromDevice);
+                sol_count = 0;
+            }
+        }
+        
+        // Check convergence every steps_per_check steps
+        if (step_count % steps_per_check == 0) {
+            distance = distanceToConvergence();
+            
+            // Adapt steps_per_check to relative distance between to threshold
+            float ratio = distance/threshold;
+            if (ratio > 1000) {
+                steps_per_check = 10000;
+            } else if (ratio > 10) {
+                steps_per_check = 1000;
+            } else if (ratio > 2) {
+                steps_per_check = 200;
+            } else {
+                steps_per_check = 20;
+            }
+        }
+        
+        if(step_count % 5000 == 0) {
+            std::cout << "Distance: " << distance << " time: " << t_start + step_count*dt << "\n";
+        }
+    }
+    // Report criteria for ending integration
+    if (distance <= threshold) {
+        std::cout << "Converged after " << step_count << " steps.\n Distance: "
+        << distance << ".\n";
+    } else {
+        std::cout << "Failed to converge.\n Distance: " << distance << ".\n";
+    }
+    // Transfer solutions to host
+    sol_h.append(times, sols, sol_count, TrajectoryFromDevice);
+    
+    // Free memory
+    cudaFree(sols);
+    cudaFree(comp_d);
+    delete[] times;
+}
+
+void Integrator::integrateToConvergence(double t_start, double dt, Trajectory &sol_h, double density, double threshold, unsigned long max_steps) {
+    double t = t_start;
+    unsigned long step_count = 0;
+    double *sols;  // Solution storage in device memory
+    // steps between each solution
+    int steps_per_sol = (int)ceil(1.0/(density*dt));
+    int sol_count = 0;
+    int steps_per_check = 10000;
+    double distance = distanceToConvergence();
+    size_t av_memory;
+    size_t total_memory;
+    cudaState = cudaMemGetInfo(&av_memory, &total_memory);
+    if (cudaState != cudaSuccess) {
+        std::cout << "Failed to get available device memory";
+        exit(EXIT_FAILURE);
+    }
+    size_t size_sols = av_memory/100;  // get 1% of memory
+    unsigned max_sols = size_sols/(sizeof(double));
+    double *times =  new double[max_sols];
+    cudaState = cudaMalloc((void**)&sols, size_sols);
+    if (cudaState != cudaSuccess) {
+        std::cout << "Device memory allocation failed.\n";
+        throw std::bad_alloc();
+    }
+    // store initial solution
+    cudaMemcpy(sols, &y[n-1], sizeof(double), cudaMemcpyDeviceToDevice);
+    times[0] = t;
+    sol_count++;
+
+    // Step until convergence criteria is met or max steps are reached
+    std::cout << "Starting integration.\n";
+    while (distance > threshold && step_count < max_steps) {
         step(t, dt);
         t += dt;
         step_count++;
@@ -171,7 +319,7 @@ void Integrator::integrateToConvergence(double t_start, double dt, Trajectory &s
         }
         
         if(step_count % 5000 == 0) {
-            std::cout << "Distance: " << distance << " time: " << step_count*dt << "\n";
+            std::cout << "Distance: " << distance << " time: " << t_start + step_count*dt << "\n";
         }
     }
     // Report criteria for ending integration
@@ -186,7 +334,6 @@ void Integrator::integrateToConvergence(double t_start, double dt, Trajectory &s
     
     // Free memory
     cudaFree(sols);
-    cudaFree(dy);
     delete[] times;
 }
 
@@ -236,6 +383,47 @@ void RK4::step(double t, double dt) {
         cublasDaxpy(handle, n, &alpha, k, 1, y, 1);
     }
 }
+
+/*double RK4::step(double t) {
+    double dt;
+    int imax;
+    double dymax;
+    double dtmax = 0.5;
+    // set y0 to initial state
+    cudaMemcpy(y0, y, size_y, cudaMemcpyDeviceToDevice);
+    // calculate k1 and store on k
+    (*f)(handle, y0, k, t);
+    double coef[] = {1, 2, 2, 1};
+    double alpha = dt/6;
+    // y <- dt/6  * k1 + y (where y=y0)
+    cublasDaxpy(handle, n, &alpha, k, 1, y, 1);  // afterwards, y != y0
+    // find max derivative
+    cublasIdamax(handle, n, k, 1, &imax);
+    --imax;  // Be careful with 1-based index
+    cudaState = cudaMemcpy(&dymax, k + imax, sizeof(double), cudaMemcpyDeviceToHost);
+    if (cudaState != cudaSuccess) {
+        std::cout << "Data transfer (Device->Host) failed\n";
+        std::cout << cudaGetErrorString(cudaState) << "\n";
+    }
+    // Calculate dt
+    dt = 1e-3/std::abs(dymax)
+    // Do not step over dtmax
+    if (dt > dtmax) dt = dtmax;
+    // calculate k2-k4 and add weighted to y
+    for (int i=1; i<4; i++) {
+        // b <- y0
+        cudaMemcpy(b, y0, size_y, cudaMemcpyDeviceToDevice);
+        alpha = dt/coef[i];
+        // b <- dt/coef[i]*k + y0
+        cublasDaxpy(handle, n, &alpha, k, 1, b, 1);
+        // f(dt/coef[i]*k + y0) = ki
+        (*f)(handle, b, k, t);  
+        alpha = (dt/6)*coef[i];
+        // y <- (dt/6)*coef[i] * ki + y
+        cublasDaxpy(handle, n, &alpha, k, 1, y, 1);
+    }
+    return dt;
+}*/
 
 RK4::RK4(cublasHandle_t &handle, Model *f, double *y_h, int n)
 : Integrator(handle, f, y_h, n)
@@ -313,6 +501,11 @@ double RK4strict::distanceToConvergence() {
     dim3 blockDim(BLOCK_SIZE);
     dim3 gridDim(1+(n+1)/BLOCK_SIZE);
     Ddvv<<<gridDim, blockDim>>>(k, y, n);
+    cudaState = cudaDeviceSynchronize();
+    if (cudaState != cudaSuccess) {
+        std::cout << "Vector division failed\n";
+        std::cout << cudaGetErrorString(cudaState) << "\n";
+    }
     // Store infinite relative norm
     cublasState = cublasIdamax(handle, n, k, 1, &imax);
     --imax; // Goddamn 1-based index
