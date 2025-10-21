@@ -6,13 +6,13 @@
 
 int main() {
     // Model configuration
-    const int length = 400;
-    const double q = 0.999999;
+    const int length = 40;
+    const double q = 0.99;
     const double q0 = 0.99;  // used for catastrophe calculation
     
     double t_start = 0.0;
-    double t_end = 150;
-    double dt = 1e-2;
+    double t_end = 50;
+    double dt = 1e-3;
     int steps = 1500;
     double density = 0.1;
     double threshold = 1e-8;
@@ -49,7 +49,7 @@ int main() {
     
     if (mode == "full") {
         // Instantiate model and integrator
-        Eigen eigen(handle, length, q);
+        Eigen eigen(handle, length, q, 2.0);
         RK4 integrator(handle, &eigen, pop_h, N);
         sol = new Trajectory(integrator.integrateTrj(t_start, t_end, dt, steps));
         

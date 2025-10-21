@@ -16,7 +16,7 @@ __global__ void Ddvv(double *v, const double *w, int n) {
     }
 }
 
-__global__ void compv(const double *v, const double *w, bool *result int n) {
+__global__ void compv(const double *v, const double *w, bool *result, int n) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i <= n) result[i] = (v[i] == w[i]);
 }
@@ -98,7 +98,7 @@ Trajectory Integrator::integrateTrj(double t_start, double t_end, double dt, int
             cudaState = cudaMemcpy(ders+(n*sol_count), dy, size_y, cudaMemcpyDeviceToDevice);
         }
         
-        step(t, dt);  // (t, f(t)) -> step -> (t + dt, f(t + dt))
+        step(t, dt, y);  // (t, f(t)) -> step -> (t + dt, f(t + dt))
         t += dt;
         if (step_count % steps_per_sol == 0) {
             // Store solution
@@ -141,7 +141,7 @@ Trajectory Integrator::integrateTrj(double t_start, double t_end, double dt, int
     return sol;
 }
 
-void Integrator::pythagorean(double t_start, double dt, Trajectory &sol_h, double density, double threshold, unsigned long max_steps) {
+/*void Integrator::pythagorean(double t_start, double dt, Trajectory &sol_h, double density, double threshold, unsigned long max_steps) {
     // Variables
     double t = t_start;
     unsigned long step_count = 0;
@@ -251,7 +251,7 @@ void Integrator::pythagorean(double t_start, double dt, Trajectory &sol_h, doubl
     cudaFree(sols);
     cudaFree(comp_d);
     delete[] times;
-}
+}*/
 
 void Integrator::integrateToConvergence(double t_start, double dt, Trajectory &sol_h, double density, double threshold, unsigned long max_steps) {
     double t = t_start;
@@ -285,7 +285,7 @@ void Integrator::integrateToConvergence(double t_start, double dt, Trajectory &s
     // Step until convergence criteria is met or max steps are reached
     std::cout << "Starting integration.\n";
     while (distance > threshold && step_count < max_steps) {
-        step(t, dt);
+        step(t, dt, y);
         t += dt;
         step_count++;
         
@@ -359,15 +359,15 @@ void Integrator::systemToDevice(double *y_h) {
 }
 
     
-void RK4::step(double t, double dt) {
+void RK4::step(double t, double dt, double *dy) {
     // set y0 to initial state
     cudaMemcpy(y0, y, size_y, cudaMemcpyDeviceToDevice);
     // calculate k1 and store on k
     (*f)(handle, y0, k, t);
     double coef[] = {1, 2, 2, 1};
     double alpha = dt/6;
-    // y <- dt/6  * k1 + y (where y=y0)
-    cublasDaxpy(handle, n, &alpha, k, 1, y, 1);  // afterwards, y != y0
+    // dy <- dt/6  * k1 + dy
+    cublasDaxpy(handle, n, &alpha, k, 1, dy, 1);
     
     // calculate k2-k4 and add weighted to y
     for (int i=1; i<4; i++) {
@@ -379,8 +379,8 @@ void RK4::step(double t, double dt) {
         // f(dt/coef[i]*k + y0) = ki
         (*f)(handle, b, k, t);  
         alpha = (dt/6)*coef[i];
-        // y <- (dt/6)*coef[i] * k + y
-        cublasDaxpy(handle, n, &alpha, k, 1, y, 1);
+        // dy <- (dt/6)*coef[i] * k + dy
+        cublasDaxpy(handle, n, &alpha, k, 1, dy, 1);
     }
 }
 

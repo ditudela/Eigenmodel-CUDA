@@ -88,8 +88,8 @@ __host__ void calcQ_cpu(double* Q, int length, float q) {
 }
 
 
-Eigen::Eigen(cublasHandle_t handle, int length, double q)
-: N(length + 1)
+Eigen::Eigen(cublasHandle_t handle, int length, double q, double amp):
+    N(length + 1)
 {
     double *Q;
     double *A_h;
@@ -98,10 +98,14 @@ Eigen::Eigen(cublasHandle_t handle, int length, double q)
     // Initialize A within host
     A_h = (double*)malloc(size_pop);
     A_h[0] = A0;
-    for (int i = 1; i<N-1; i++) {
+    for (int i=1; i<N-1; i++) {
         A_h[i] = default_A;
     }
     A_h[N-1] = A_master;
+    
+    for (int i=0; i<N; i++) {
+        A_h[i] *= amp;
+    }
     // Transfer A to device
     cudaState = cudaMalloc((void**)&A, size_pop);
     if (cudaState != cudaSuccess) {

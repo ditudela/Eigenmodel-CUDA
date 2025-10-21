@@ -26,7 +26,7 @@ public:
     const double A0 = 2.0;
     const double A_master = 10.0;
     
-    Eigen(cublasHandle_t handle, int length, double q);
+    Eigen(cublasHandle_t handle, int length, double q, double amp=1.0);
     
     ~Eigen();
     

@@ -35,7 +35,7 @@ public:
     void integrateToConvergence(double t_start, double dt, Trajectory &sol_h, double density,
                                 double threshold, unsigned long max_steps = ULONG_MAX);
     void pythagorean(double t_start, double dt, Trajectory &sol_h, double density,
-                                double threshold, unsigned long max_steps = ULONG_MAX)
+                                double threshold, unsigned long max_steps = ULONG_MAX);
     void systemToHost(double *y_h, double t_h = -1);
     void systemToDevice(double *y_h);
 };
