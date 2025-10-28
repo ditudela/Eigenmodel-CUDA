@@ -3,6 +3,9 @@
 
 #include <string>
 #include <vector>
+#include <memory>
+#include "../include/DevVector.hpp"
+
 
 typedef int TrajectoryMode_t;
 const TrajectoryMode_t TrajectoryFromHost = 0;
@@ -14,23 +17,39 @@ private:
     // Return all characters after the last ".", or empty string if no ".".
     std::string getFilenameExtension(std::string filename);
     std::vector<double> splitToDouble(std::string s, const std::string sep);
+    std::unique_ptr<DevVector<double> > dBuffer;
+    std::vector<double> xtemp;  // Stores x information to be shipped with dBuffer
+    bool dBufferIsInit = false;
+    unsigned sols = 0;
+    unsigned max_sols;  // maximum ammount of solutions to be stored in dBuffer
+    std::vector<int> selection;
+    
 public:
-    int n;  // number (in words) of individual trajectories
-    int len;  // length (in words) of individual trajectories
-    std::vector<double> t, data;  // time and data vectors
+    int nvar;  // number (in words) of input trajectories
+    int nstored;  // number (in words) of stored trajectories
+    int len;  // length (in words) of stored trajectories
+    std::vector<double> x, data;  // time and data vectors
     
     // Constructor from data stored in host or device memory
-    Trajectory(double *t_in, double *data_in, int rows, int cols, TrajectoryMode_t mode);
+    Trajectory(double *x_in, double *data_in, int rows, int cols,
+               TrajectoryMode_t mode, std::vector<int> selection = std::vector<int>());
     //Constructor for empty object
-    Trajectory(int cols);
+    Trajectory(int cols, std::vector<int> selection = std::vector<int>());
     // Constructor from data in file
     Trajectory(std::string filename);
     Trajectory(const char filename[]);
     
     ~Trajectory();
     
+    // Init device buffer
+    void initdBuffer(float fraction = 0.01);
+    // Store a single solution
+    void storeSol(double x_in, DevVector<double> &data_in);
+    // Ship solutions
+    void ship();
     // append new time and data to the end of the trajectory
-    void append(double* t_app, double* data_app, int rows_app, TrajectoryMode_t mode);
+    void append(double* x_app, double* data_app, int rows_app, TrajectoryMode_t mode);
+    void append(std::vector<double> x_app, double* data_app, int rows_app, TrajectoryMode_t mode);
     // Print contents to cout
     void print();
     void print(int row, int col = -1);

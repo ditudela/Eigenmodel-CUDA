@@ -3,7 +3,7 @@
 
 #include <cuda_runtime.h>  // CUDA
 #include "cublas_v2.h"  // CUBLAS
-#include "../include/Integrator.hpp"
+#include "../include/DevVector.hpp"
 
 
 // Calculates number of ways to choose k items from n items without repetition and without order
@@ -15,23 +15,22 @@ __host__ unsigned comb(unsigned n, unsigned k);
 
 __host__ void calcQ_cpu(double* Q, int length, float q);
 
-class Eigen : public Model {
+class Eigen {
     private:
-    double *QA, *A;
     int N;
-    size_t size_pop;
+    DevVector<double> QA, A;
     cudaError_t cudaState;
 public:
     const double default_A = 1.0;
     const double A0 = 2.0;
     const double A_master = 10.0;
     
-    Eigen(cublasHandle_t handle, int length, double q, double amp=1.0);
+    Eigen(cublasHandle_t handle, int length, double q);
     
-    ~Eigen();
+    ~Eigen() = default;
     
-    void operator()(cublasHandle_t handle, const double *pop, double *dpop, double /*t*/);
-    void QAtoFile(const char filename[]);
+    void operator()(cublasHandle_t handle, double /*t*/, const DevVector<double> &pop, DevVector<double> &dpop);
+    void QAtoFile(const char filename[], double *target = nullptr);
 };
 
 #endif
