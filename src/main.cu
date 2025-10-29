@@ -5,7 +5,7 @@
 
 
 void full(cublasHandle_t &handle, int length, double q, double *pop_h) {
-    double x0 = 0, xf = 4000;
+    double x0 = 0, xf = 40000;
     double h0 = 1e-3;
     double hmin = 1e-4;
     double eps = 1e-6;

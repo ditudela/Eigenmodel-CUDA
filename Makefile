@@ -7,7 +7,7 @@ FLAGS :=
 CC := nvcc
 
 # REMEMBER TO ADD THE MODEL BACK
-OBJ := ${BUILD}/Trajectory.o ${BUILD}/Integrator.o ${BUILD}/Model.o ${BUILD}/main.o
+OBJ := ${BUILD}/Trajectory.o ${BUILD}/Steppers.o ${BUILD}/Integrator.o ${BUILD}/Model.o ${BUILD}/main.o
 #HEAD
 
 # Applications using the cuBLAS library need to link against the

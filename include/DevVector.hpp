@@ -3,11 +3,16 @@
 #include <iostream>
 #include <stdexcept>
 #include <new>
+#include <string>
+#include <vector>
 #include <cuda_runtime.h>  // CUDA
 
 
 template<typename T>
 struct DevVector {
+    /*
+    Holds data in device memory
+    */
     DevVector();
     DevVector(const DevVector<T> &other);
     DevVector(int n);
@@ -21,6 +26,7 @@ struct DevVector {
     T* ptrAt(int i) const;
     void copyFromHost(T *ptr_h, int n);
     void operator=(const DevVector<T> &other);
+    void print(int limit=-1);
 
 private:
     cudaError_t cudaState;
@@ -33,10 +39,7 @@ template<typename T>
 DevVector<T>::DevVector(int n) :
     length(n), bitsize(length*sizeof(T))
 {
-    if (length>100000) {
-        std::cout << "WARNING: big ass vector. length: " << length << std::endl;
-    }
-    else if (length <= 0) {
+    if (length <= 0) {
         throw std::invalid_argument("Vector sizes of 0 or lower are prohibited.");
     }
     cudaState = cudaMalloc(&ptr, bitsize);
@@ -49,7 +52,10 @@ DevVector<T>::DevVector(int n) :
 // Copy constructor
 template<typename T>
 DevVector<T>::DevVector(const DevVector<T> &other) {
-    std::cout << "DEBUG: Behold! the copy constructor!\n";
+    /*
+    Copy constructor. A warning is issued when invoked.
+    */
+    std::cout << "WARNING: copy constructor!\n";
     length = other.length;
     bitsize = other.bitsize;
     if (length <= 0) {
@@ -78,6 +84,10 @@ T* DevVector<T>::ptrAt() const {
 
 template<typename T>
 T* DevVector<T>::ptrAt(int i) const {
+    /*
+    Returns a pointer to the specified position within the vetor with bound
+    checking
+    */
     if (i < 0 || i >= length) {
         throw std::out_of_range("Position is out of range");
     }
@@ -87,6 +97,9 @@ T* DevVector<T>::ptrAt(int i) const {
 // FIXME: Possibly a naive implementation
 template<typename T>
 void DevVector<T>::copyFromHost(T *ptr_h, int n) {
+    /*
+    Copies data from host. size checking is required to ensure safety.
+    */
     if (length != n) {
         throw std::out_of_range("Vector size incompatible");
     }
@@ -109,6 +122,26 @@ void DevVector<T>::operator=(const DevVector<T> &other) {
         std::cout << cudaGetErrorString(cudaState) << "\n";
         throw std::runtime_error("Data transfer (Device -> Device) failed.");
     }
+}
+
+template<typename T>
+void DevVector<T>::print(int limit) {
+    /*
+    Prints to stdout every number up to and includin limit. Supports negative
+    indexes for end positions.
+    */
+    std::vector<T> temp(length);
+    cudaState = cudaMemcpy(&temp[0], ptrAt(), bitsize, cudaMemcpyDeviceToHost);
+    if (cudaState != cudaSuccess) {
+        throw std::runtime_error("Data transfer (Device -> Host) failed.");
+    }
+    char number_char[15];
+    if (limit < 0) limit += length;
+    for (int i = 0; i<=limit; i++) {
+        sprintf(number_char, "%8.6e", temp.at(i));
+        std::cout << number_char << "\t";
+    }
+    std::cout << "\n";
 }
 
 #endif

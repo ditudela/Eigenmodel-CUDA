@@ -121,22 +121,18 @@ void Trajectory::storeSol(double x_in, DevVector<double> &data_in) {
     if (!dBufferIsInit) {
         throw std::logic_error("Device Buffer is uninitialized (Did you call initdBuffer?)");
     }
-
-    // DEBUG
-    // printDV(data_in);
-
     size_t av_space = dBuffer->bitsize - nstored*sols*sizeof(double);
     // Ship solution if there is not enough space
     if (av_space < nstored*sizeof(double)) {
         ship();
     }
     if (selection.empty()) {
-        cudaMemcpy(dBuffer->ptrAt(nvar*sols), data_in.ptr, data_in.bitsize, cudaMemcpyDeviceToDevice);
+        cudaMemcpy(dBuffer->ptrAt(nstored*sols), data_in.ptr, data_in.bitsize, cudaMemcpyDeviceToDevice);
     } else {
         for (int i=0; i<selection.size(); i++) {
             int pos = selection.at(i);
-            pos = (pos < 0) ? nvar+pos : pos;
-            cudaMemcpy(dBuffer->ptrAt(nvar*sols+i), data_in.ptrAt(pos), sizeof(double), cudaMemcpyDeviceToDevice);
+            if (pos < 0) pos += nvar;
+            cudaMemcpy(dBuffer->ptrAt(nstored*sols+i), data_in.ptrAt(pos), sizeof(double), cudaMemcpyDeviceToDevice);
 
         }
     }
@@ -320,10 +316,6 @@ void Trajectory::print(int row, int col) {
 
     cudaMemcpy(&alt_h[0], v_d.ptr, v_d.bitsize, cudaMemcpyDeviceToHost);
 
-    for (double num : alt_h) {
-        std::cout << "Back and forth: " << num << "\n";
-    }
-
     std::vector<int> selection = {0, 2, 3, -2, -1};
 
     Trajectory trajectory(n, selection);
@@ -332,10 +324,8 @@ void Trajectory::print(int row, int col) {
     for (int i=0; i<n; i++) {
         trajectory.storeSol(1.2, v_d);
     }
-
-    trajectory.print();
-
-    trajectory.toFile("copy.txt");
+    
+    trajectory.toFile("test.txt");
 
     return EXIT_SUCCESS;
 }*/

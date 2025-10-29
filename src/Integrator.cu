@@ -1,14 +1,5 @@
 #include "../include/Integrator.hpp"
 
-
-// Constant values for interpolator
-namespace Dopr5prepare_dense {
-    const double d1=-12715105075.0/11282082432.0,
-    d3=87487479700.0/32700410799.0, d4=-10690763975.0/1880347072.0,
-    d5=701980252875.0/199316789632.0, d6=-1453857185.0/822651844.0,
-    d7=69997945.0/29380423.0;
-}
-
 __global__ void Ddvv(double *v, const double *w, int n) {
     /*Divides each element of v by its corresponding element of w and stores the
     result in v.
@@ -21,40 +12,30 @@ __global__ void Ddvv(double *v, const double *w, int n) {
 
 __global__ void compv(const double *v, const double *w, bool *result, int n) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i <= n) result[i] = (v[i] == w[i]);
+    if (i < n) result[i] = (v[i] == w[i]);
 }
 
-__global__ void prepare_sk(int n, const double *yerr, const double *y, const double *yout,
-                           double atol, double rtol, double *result) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < n) {
-        // sk = yerr/(atol+rtol*max(y, yout))
-        result[i] = yerr[i]*__drcp_rn(atol + rtol*max(y[i], yout[i]));
 
+__global__ void fillCup(double *y, double *dydx, double *cup, int n, double h, double eps) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    // Detect underflow
+    if (i < n && y[i] > 0 && dydx[i]*h + y[i] == y[i]) {  // Sum variation condition
+    // if (i <= n && abs(dydx[i]*h*__drcp_rn(y[i])) <= eps) {  // Epsilon condition
+        // Fill cup with underflowing value
+        cup[i] += dydx[i]*h;
+        /*DEBUG*/if(y[i]>1e-300) printf("Filling. y: %e, dydx: %e, cup: %e, h: %f, eps: %e\n", y[i], dydx[i], cup[i], h, eps);
+        // If cup has enough content to clear underflow, add to y
+        if (cup[i] + y[i] > y[i]) {
+            double yold = y[i];
+            y[i] += cup[i];
+            // Remove from cup what was added to y
+            cup[i] -= y[i]-yold;
+        }
     }
 }
 
 
-__global__ void calculate_dense(double h, int n, double *y, double *yout,
-                                double *dydx, double *dydxnew, double *rcont1,
-                                double *rcont2, double *rcont3, double *rcont4,
-                                double *rcont5, double *k3, double *k4,
-                                double *k5, double *k6) {
-    using namespace Dopr5prepare_dense;
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < n) {
-        rcont1[i] = y[i];
-        double ydiff = yout[i] - y[i];
-        rcont2[i] = ydiff;
-        double bspl = h*dydx[i] - ydiff;
-        rcont3[i] = bspl;
-        rcont4[i] = ydiff - h*dydxnew[i] - bspl;
-        rcont5[i] = h*(d1*dydx[i] + d3*k3[i] + d4*k4[i] + d5*k5[i] + d6*k6[i] +
-        d7*dydxnew[i]);
-    }
-}
-
-void __host__ printDV(const DevVector<double> &v) {
+__host__ void printDV(const DevVector<double> &v) {
     double *temp = new double[v.length];
     cudaError_t cudaStatus = cudaMemcpy(temp, v.ptr, v.bitsize, cudaMemcpyDeviceToHost);
     if (cudaStatus != cudaSuccess) {
@@ -66,6 +47,17 @@ void __host__ printDV(const DevVector<double> &v) {
     }
     std::cout << "\n";
     delete[] temp;
+}
+
+
+void PythagoreanCup::operator()(double h){
+    /*
+    Wrapper/launcher for fillCup()
+    */
+    int BLOCK_SIZE = (n >= 1024) ? 1024 : 32*(1+((n-1)/32));
+    dim3 blockDim(BLOCK_SIZE);
+    dim3 gridDim(1+(n+1)/BLOCK_SIZE);
+    fillCup<<<gridDim, blockDim>>>(y.ptr, dydx.ptr, cup.ptr, n, h, EPS);
 }
 
 
